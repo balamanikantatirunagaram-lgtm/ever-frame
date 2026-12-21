@@ -8,7 +8,8 @@ import {
 import { createPresignedGetUrl } from "@/lib/r2";
 import { isR2Configured } from "@/lib/env";
 
-export const dynamic = "force-dynamic";
+// Dynamic at request time because access checks depend on the guest session
+// cookie and instant revocation/unpublish status. Never cache private access decisions.
 
 export default async function GuestEventPage({
   params,

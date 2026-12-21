@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Calendar,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
+import { useStudioCache } from "@/components/StudioCacheProvider";
 
 interface EventListItem {
   id: string;
@@ -67,18 +69,32 @@ export function EventsClient({
   initialEvents: EventListItem[];
   eventBaseUrl: string;
 }) {
+  const router = useRouter();
+  const cache = useStudioCache();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  const filtered = initialEvents.filter((ev) => {
+  // Always seed the client cache with fresh server data so switching back
+  // paints instantaneously from memory with 0 network requests.
+  useEffect(() => {
+    cache.setEvents(initialEvents);
+    for (const ev of initialEvents.slice(0, 12)) {
+      router.prefetch(`/events/${ev.id}`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEvents]);
+
+  const events = cache.events ?? initialEvents;
+
+  const filtered = events.filter((ev) => {
     const matchesSearch = ev.title.toLowerCase().includes(search.toLowerCase());
     const matchesStatus = statusFilter === "all" || ev.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
-  const totalPhotos = initialEvents.reduce((sum, e) => sum + e.photo_count, 0);
-  const totalVisits = initialEvents.reduce((sum, e) => sum + e.visit_count, 0);
-  const liveCount = initialEvents.filter((e) => e.status === "published").length;
+  const totalPhotos = events.reduce((sum, e) => sum + e.photo_count, 0);
+  const totalVisits = events.reduce((sum, e) => sum + e.visit_count, 0);
+  const liveCount = events.filter((e) => e.status === "published").length;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -90,6 +106,7 @@ export function EventsClient({
         </div>
         <Link
           href="/events/new"
+          prefetch={true}
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0e4332] px-5 py-3 text-sm font-medium text-white shadow-xs transition hover:bg-[#0a3326] sm:w-auto sm:py-2.5"
         >
           <Plus className="h-4 w-4" />
@@ -145,16 +162,17 @@ export function EventsClient({
           <div className="px-4 py-10 text-center sm:py-14">
             <EmptyGalleryIllustration />
             <h3 className="mt-6 text-2xl font-bold tracking-tight text-[#1a1d1b]">
-              {initialEvents.length === 0 ? "Your first event awaits" : "No matching events"}
+              {events.length === 0 ? "Your first event awaits" : "No matching events"}
             </h3>
             <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-[#5d6058]">
-              {initialEvents.length === 0
+              {events.length === 0
                 ? "Create an event to start sharing photos with your guests."
                 : "No events match your current search or status filter."}
             </p>
-            {initialEvents.length === 0 && (
+            {events.length === 0 && (
               <Link
                 href="/events/new"
+                prefetch={true}
                 className="mt-6 inline-flex w-full max-w-xs items-center justify-center rounded-xl border-[1.5px] border-[#0e4332] bg-[#fbf9f3] px-6 py-3 text-sm font-semibold text-[#0e4332] transition hover:bg-[#0e4332]/5"
               >
                 Create your first event
@@ -172,6 +190,7 @@ export function EventsClient({
                   <div className="flex items-start justify-between gap-3">
                     <Link
                       href={`/events/${ev.id}`}
+                      prefetch={true}
                       className="text-lg font-semibold tracking-tight text-[#1a1d1b] hover:text-[#0e4332] hover:underline"
                     >
                       {ev.title}
@@ -220,12 +239,14 @@ export function EventsClient({
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#e6e1d4] pt-4">
                   <Link
                     href={`/events/${ev.id}`}
+                    prefetch={true}
                     className="rounded-lg bg-[#0e4332] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-[#0a3326]"
                   >
                     Manage event
                   </Link>
                   <Link
                     href={`/events/${ev.id}?tab=qr`}
+                    prefetch={true}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#d7d2c4] bg-white/60 px-3 py-1.5 text-xs font-medium text-[#1a1d1b] hover:bg-[#ebe6d9]"
                   >
                     <QrCode className="h-3.5 w-3.5 text-[#0e4332]" />

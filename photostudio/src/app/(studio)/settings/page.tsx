@@ -1,39 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Loader2, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
+import { useStudioCache } from "@/components/StudioCacheProvider";
 
 export default function StudioSettingsPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
+  const { profile, setProfile } = useStudioCache();
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
-  const [form, setForm] = useState({
-    display_name: "",
-    studio_name: "",
-    contact_phone: "",
-    brand_color: "#0e4332",
-  });
-  const [email, setEmail] = useState("");
-
-  useEffect(() => {
-    fetch("/api/profile")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.profile) {
-          setForm({
-            display_name: d.profile.display_name || "",
-            studio_name: d.profile.studio_name || "",
-            contact_phone: d.profile.contact_phone || "",
-            brand_color: d.profile.brand_color || "#0e4332",
-          });
-          setEmail(d.profile.email || "");
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const [form, setForm] = useState(() => ({
+    display_name: profile?.display_name || "",
+    studio_name: profile?.studio_name || "",
+    contact_phone: profile?.contact_phone || "",
+    brand_color: profile?.brand_color || "#0e4332",
+  }));
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -47,6 +30,7 @@ export default function StudioSettingsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Update failed");
+      if (data.profile) setProfile(data.profile);
       setMsg("Studio profile updated.");
       router.refresh();
     } catch (err) {
@@ -63,19 +47,11 @@ export default function StudioSettingsPage() {
     router.refresh();
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center py-20 text-sm text-[#5d6058]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#0e4332]" /> Loading settings…
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="text-4xl font-bold tracking-tight text-[#1a1d1b]">Studio settings</h1>
-        <p className="mt-1 text-sm text-[#5d6058]">{email}</p>
+        <p className="mt-1 text-sm text-[#5d6058]">{profile?.email ?? ""}</p>
       </div>
 
       <form onSubmit={handleSave} className="space-y-4 rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] p-6">

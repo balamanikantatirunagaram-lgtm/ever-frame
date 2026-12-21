@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireStudioApi } from "@/lib/auth";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { generateOpaqueToken, hashAccessCode } from "@/lib/security";
+import { getStudioEventsList } from "@/lib/studio-data";
 
 const createEventSchema = z.object({
   title: z.string().trim().min(2).max(120),
@@ -27,50 +28,8 @@ export async function GET() {
   if (auth.errorResponse) return auth.errorResponse;
   const service = createServiceSupabase();
 
-  const { data: events, error } = await service
-    .from("events")
-    .select("*")
-    .eq("owner_id", auth.profile.id)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  const eventIds = (events ?? []).map((e) => e.id);
-  const photoCounts: Record<string, number> = {};
-  const visitCounts: Record<string, number> = {};
-
-  if (eventIds.length > 0) {
-    const [{ data: photos }, { data: visits }] = await Promise.all([
-      service
-        .from("photos")
-        .select("event_id")
-        .in("event_id", eventIds)
-        .neq("status", "removed"),
-      service
-        .from("analytics_events")
-        .select("event_id, event_type")
-        .in("event_id", eventIds)
-        .in("event_type", ["qr_visit", "page_view"]),
-    ]);
-
-    for (const p of photos ?? []) {
-      photoCounts[p.event_id] = (photoCounts[p.event_id] ?? 0) + 1;
-    }
-    for (const v of visits ?? []) {
-      visitCounts[v.event_id] = (visitCounts[v.event_id] ?? 0) + 1;
-    }
-  }
-
-  const enriched = (events ?? []).map(({ access_code_hash, ...rest }) => ({
-    ...rest,
-    has_access_code: Boolean(access_code_hash),
-    photo_count: photoCounts[rest.id] ?? 0,
-    visit_count: visitCounts[rest.id] ?? 0,
-  }));
-
-  return NextResponse.json({ events: enriched });
+  const events = await getStudioEventsList(auth.profile.id);
+  return NextResponse.json({ events });
 }
 
 export async function POST(request: Request) {

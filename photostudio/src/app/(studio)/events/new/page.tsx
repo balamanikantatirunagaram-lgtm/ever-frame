@@ -4,11 +4,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, Loader2 } from "lucide-react";
+import { useStudioCache } from "@/components/StudioCacheProvider";
 
 const steps = ["Details", "Access", "Features", "Media source", "Publish"];
 
 export default function NewEventPage() {
   const router = useRouter();
+  const cache = useStudioCache();
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -54,6 +56,8 @@ export default function NewEventPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create event");
+      cache.invalidateEvents();
+      void cache.revalidateEvents(true);
       router.push(`/events/${data.event.id}?tab=qr`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create event");
@@ -66,6 +70,7 @@ export default function NewEventPage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <Link
         href="/events"
+        prefetch={true}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[#5d6058] hover:text-[#0e4332]"
       >
         <ArrowLeft className="h-4 w-4" />

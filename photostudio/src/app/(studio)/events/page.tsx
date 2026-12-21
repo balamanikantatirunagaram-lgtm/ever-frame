@@ -1,59 +1,23 @@
+import { Suspense } from "react";
 import { requireStudioPage } from "@/lib/auth";
-import { createServiceSupabase } from "@/lib/supabase/server";
 import { getServerEnv } from "@/lib/env";
+import { getStudioEventsList } from "@/lib/studio-data";
 import { EventsClient } from "@/components/EventsClient";
+import { EventsPageSkeleton } from "@/components/StudioSkeletons";
 
-export const dynamic = "force-dynamic";
-
-export default async function EventsPage() {
+async function EventsContent() {
+  // Reuses layout's React cache() profile lookup — 0 extra auth/profile queries.
   const profile = await requireStudioPage();
-  const service = createServiceSupabase();
   const env = getServerEnv();
+  const enriched = await getStudioEventsList(profile.id);
 
-  const { data: events } = await service
-    .from("events")
-    .select(
-      "id, slug, qr_token, title, event_date, status, access_mode, allow_browse, allow_face_search",
-    )
-    .eq("owner_id", profile.id)
-    .order("created_at", { ascending: false });
+  return <EventsClient initialEvents={enriched} eventBaseUrl={env.publicEventBaseUrl} />;
+}
 
-  const eventIds = (events ?? []).map((e) => e.id);
-  const photoCounts: Record<string, number> = {};
-  const visitCounts: Record<string, number> = {};
-
-  if (eventIds.length > 0) {
-    const [{ data: photos }, { data: visits }] = await Promise.all([
-      service
-        .from("photos")
-        .select("event_id")
-        .in("event_id", eventIds)
-        .neq("status", "removed"),
-      service
-        .from("analytics_events")
-        .select("event_id")
-        .in("event_id", eventIds)
-        .in("event_type", ["qr_visit", "page_view"]),
-    ]);
-
-    for (const p of photos ?? []) {
-      photoCounts[p.event_id] = (photoCounts[p.event_id] ?? 0) + 1;
-    }
-    for (const v of visits ?? []) {
-      visitCounts[v.event_id] = (visitCounts[v.event_id] ?? 0) + 1;
-    }
-  }
-
-  const enriched = (events ?? []).map((e) => ({
-    ...e,
-    photo_count: photoCounts[e.id] ?? 0,
-    visit_count: visitCounts[e.id] ?? 0,
-  }));
-
+export default function EventsPage() {
   return (
-    <EventsClient
-      initialEvents={enriched}
-      eventBaseUrl={env.publicEventBaseUrl}
-    />
+    <Suspense fallback={<EventsPageSkeleton />}>
+      <EventsContent />
+    </Suspense>
   );
 }

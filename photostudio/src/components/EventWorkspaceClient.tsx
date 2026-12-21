@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useStudioCache } from "@/components/StudioCacheProvider";
+import type { EventAnalyticsSummary } from "@/lib/studio-data";
 import {
   ArrowLeft,
   BarChart3,
@@ -113,22 +115,32 @@ const tabs: { id: TabId; label: string; icon: React.ComponentType<{ className?: 
 export function EventWorkspaceClient({
   initialEvent,
   initialDrive,
+  initialPhotos,
+  initialAnalytics,
   eventBaseUrl,
   driveOAuthConfigured,
 }: {
   initialEvent: SafeEvent;
   initialDrive: DriveConn | null;
+  initialPhotos?: PhotoItem[];
+  initialAnalytics?: EventAnalyticsSummary | null;
   eventBaseUrl: string;
   driveOAuthConfigured: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const cache = useStudioCache();
+  const cachedDetail = cache.getEventDetail(initialEvent.id);
   const initialTab = (searchParams.get("tab") as TabId) || "gallery";
 
   const [tab, setTab] = useState<TabId>(tabs.some((t) => t.id === initialTab) ? initialTab : "gallery");
   const [event, setEvent] = useState<SafeEvent>(initialEvent);
-  const [photos, setPhotos] = useState<PhotoItem[]>([]);
-  const [photosLoading, setPhotosLoading] = useState(true);
+  const [photos, setPhotos] = useState<PhotoItem[]>(
+    () => initialPhotos ?? (cachedDetail?.photos as PhotoItem[] | undefined) ?? [],
+  );
+  const [photosLoading, setPhotosLoading] = useState(
+    () => initialPhotos === undefined && cachedDetail?.photos === undefined,
+  );
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [uploads, setUploads] = useState<UploadTask[]>([]);
@@ -154,7 +166,10 @@ export function EventWorkspaceClient({
     return err ? `Drive connection error: ${err}` : "";
   });
 
-  const [analytics, setAnalytics] = useState<Record<string, number> | null>(null);
+  const [analytics, setAnalytics] = useState<Record<string, number> | null>(() => {
+    const src = initialAnalytics ?? cachedDetail?.analytics ?? null;
+    return src ? (src as unknown as Record<string, number>) : null;
+  });
   const [reports, setReports] = useState<RemovalReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [reportActionMsg, setReportActionMsg] = useState("");
@@ -181,6 +196,17 @@ export function EventWorkspaceClient({
   const qrUrl = `${base}/q/${event.qr_token}`;
   const directUrl = `${base}/e/${event.slug}`;
 
+  // Seed client cache so repeat visits paint from memory immediately.
+  useEffect(() => {
+    cache.setEventDetail(initialEvent.id, {
+      event: initialEvent as unknown as Record<string, unknown> & { id: string },
+      drive: initialDrive as unknown as Record<string, unknown> | null,
+      photos: initialPhotos ?? cachedDetail?.photos,
+      analytics: initialAnalytics ?? cachedDetail?.analytics ?? null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEvent.id]);
+
   const loadPhotos = useCallback(async () => {
     setPhotosLoading(true);
     try {
@@ -189,15 +215,30 @@ export function EventWorkspaceClient({
       if (sourceFilter !== "all") params.set("source", sourceFilter);
       const res = await fetch(`/api/events/${event.id}/photos?${params.toString()}`);
       const data = await res.json();
-      if (res.ok) setPhotos(data.photos ?? []);
+      if (res.ok) {
+        const nextPhotos = data.photos ?? [];
+        setPhotos(nextPhotos);
+        if (statusFilter === "all" && sourceFilter === "all") {
+          cache.patchEventDetail(event.id, { photos: nextPhotos });
+        }
+      }
     } finally {
       setPhotosLoading(false);
     }
-  }, [event.id, statusFilter, sourceFilter]);
+  }, [event.id, statusFilter, sourceFilter, cache]);
 
+  // Skip the initial post-hydration fetch when photos were already folded into SSR.
+  const skippedInitialPhotoFetch = useRef(
+    initialPhotos !== undefined || cachedDetail?.photos !== undefined,
+  );
   useEffect(() => {
-    if (tab === "gallery") loadPhotos();
-  }, [tab, loadPhotos]);
+    if (tab !== "gallery") return;
+    if (skippedInitialPhotoFetch.current && statusFilter === "all" && sourceFilter === "all") {
+      skippedInitialPhotoFetch.current = false;
+      return;
+    }
+    loadPhotos();
+  }, [tab, statusFilter, sourceFilter, loadPhotos]);
 
   const loadReports = useCallback(async () => {
     setReportsLoading(true);
@@ -215,13 +256,18 @@ export function EventWorkspaceClient({
   }, [tab, loadReports]);
 
   useEffect(() => {
-    if (tab === "analytics") {
+    if (tab === "analytics" && !analytics) {
       fetch(`/api/events/${event.id}/analytics`)
         .then((r) => r.json())
-        .then((d) => setAnalytics(d.summary ?? null))
+        .then((d) => {
+          if (d.summary) {
+            setAnalytics(d.summary);
+            cache.patchEventDetail(event.id, { analytics: d.summary });
+          }
+        })
         .catch(() => undefined);
     }
-  }, [tab, event.id]);
+  }, [tab, event.id, analytics, cache]);
 
   function updateTask(localId: string, patch: Partial<UploadTask>) {
     setUploads((prev) => prev.map((t) => (t.localId === localId ? { ...t, ...patch } : t)));
@@ -562,6 +608,11 @@ export function EventWorkspaceClient({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save settings");
       setEvent(data.event);
+      cache.patchEventDetail(event.id, {
+        event: data.event as unknown as Record<string, unknown> & { id: string },
+      });
+      cache.invalidateEvents();
+      void cache.revalidateEvents(true);
       setSettingsForm((prev) => ({ ...prev, new_access_code: "" }));
       setSettingsMsg("Settings saved.");
     } catch (err) {
@@ -574,7 +625,12 @@ export function EventWorkspaceClient({
   async function handleDeleteEvent() {
     if (!confirm(`Permanently delete "${event.title}" and all its photos from Cloudflare R2?`)) return;
     const res = await fetch(`/api/events/${event.id}`, { method: "DELETE" });
-    if (res.ok) router.push("/events");
+    if (res.ok) {
+      cache.invalidateEventDetail(event.id);
+      cache.invalidateEvents();
+      void cache.revalidateEvents(true);
+      router.push("/events");
+    }
   }
 
   return (
@@ -583,6 +639,7 @@ export function EventWorkspaceClient({
         <div>
           <Link
             href="/events"
+            prefetch={true}
             className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#5d6058] hover:text-[#0e4332]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

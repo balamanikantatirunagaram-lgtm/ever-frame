@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -23,6 +24,15 @@ export function StudioSidebar({
   const pathname = usePathname();
   const router = useRouter();
 
+  // Warm all primary studio route segments as soon as the shell mounts so
+  // the first click paints the target layout immediately.
+  useEffect(() => {
+    for (const item of navItems) {
+      router.prefetch(item.href);
+    }
+    router.prefetch("/events/new");
+  }, [router]);
+
   async function handleSignOut() {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -34,7 +44,7 @@ export function StudioSidebar({
     <>
       {/* Mobile Top Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#d7d2c4]/80 bg-[#f4f1e8]/95 px-4 py-3 backdrop-blur lg:hidden">
-        <Link href="/events" className="flex items-center gap-3">
+        <Link href="/events" prefetch={true} className="flex items-center gap-3">
           <img
             src="/logo.png"
             alt="Everframe"
@@ -49,6 +59,7 @@ export function StudioSidebar({
 
         <Link
           href="/settings"
+          prefetch={true}
           aria-label="Studio profile and settings"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0e4332] text-white transition hover:bg-[#0a3326]"
         >
@@ -59,7 +70,7 @@ export function StudioSidebar({
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:min-h-screen lg:w-64 lg:flex-col lg:border-r lg:border-[#d7d2c4] lg:bg-[#fbf9f3]">
         <div className="px-5 py-6">
-          <Link href="/events" className="flex items-center gap-3">
+          <Link href="/events" prefetch={true} className="flex items-center gap-3">
             <img
               src="/logo.png"
               alt="Everframe"
@@ -76,6 +87,7 @@ export function StudioSidebar({
         <div className="px-4 pb-4">
           <Link
             href="/events/new"
+            prefetch={true}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0e4332] px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-[#0a3326]"
           >
             <Plus className="h-4 w-4" />
@@ -90,6 +102,7 @@ export function StudioSidebar({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
                   active
                     ? "bg-[#e7efe9] text-[#0e4332]"
@@ -141,6 +154,7 @@ export function StudioSidebar({
             <Link
               key={item.href}
               href={item.href}
+              prefetch={true}
               className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition ${
                 active ? "text-[#0e4332]" : "text-[#5d6058]"
               }`}

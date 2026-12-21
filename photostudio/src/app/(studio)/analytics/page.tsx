@@ -1,35 +1,13 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireStudioPage } from "@/lib/auth";
-import { createServiceSupabase } from "@/lib/supabase/server";
+import { getStudioAnalyticsSummary } from "@/lib/studio-data";
+import { AnalyticsPageSkeleton } from "@/components/StudioSkeletons";
 
-export const dynamic = "force-dynamic";
-
-export default async function StudioAnalyticsPage() {
+async function AnalyticsContent() {
+  // Reuses layout's React cache() profile lookup — 0 extra auth/profile round trips.
   const profile = await requireStudioPage();
-  const service = createServiceSupabase();
-
-  const { data: events } = await service
-    .from("events")
-    .select("id, title, event_date, status")
-    .eq("owner_id", profile.id)
-    .order("created_at", { ascending: false });
-
-  const eventIds = (events ?? []).map((e) => e.id);
-  let rows: { event_id: string; event_type: string; session_id: string }[] = [];
-
-  if (eventIds.length > 0) {
-    const { data } = await service
-      .from("analytics_events")
-      .select("event_id, event_type, session_id")
-      .in("event_id", eventIds)
-      .limit(20000);
-    rows = data ?? [];
-  }
-
-  const totalQr = rows.filter((r) => r.event_type === "qr_visit").length;
-  const totalUnique = new Set(rows.map((r) => r.session_id)).size;
-  const totalDownloads = rows.filter((r) => r.event_type === "download_request").length;
-  const totalSearches = rows.filter((r) => r.event_type === "selfie_attempt").length;
+  const { totals, events } = await getStudioAnalyticsSummary(profile.id);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -43,10 +21,10 @@ export default async function StudioAnalyticsPage() {
       {/* Unified divided KPI strip */}
       <div className="grid grid-cols-2 divide-x divide-y divide-[#d7d2c4] overflow-hidden rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] sm:grid-cols-4 sm:divide-y-0">
         {[
-          { label: "QR visits", value: totalQr },
-          { label: "Est. unique", value: totalUnique },
-          { label: "Selfie searches", value: totalSearches },
-          { label: "Downloads", value: totalDownloads },
+          { label: "QR visits", value: totals.qr_visits },
+          { label: "Est. unique", value: totals.unique_sessions },
+          { label: "Selfie searches", value: totals.selfie_searches },
+          { label: "Downloads", value: totals.downloads },
         ].map((s) => (
           <div key={s.label} className="px-5 py-4 sm:py-5">
             <p className="text-xs font-medium text-[#5d6058]">{s.label}</p>
@@ -68,27 +46,25 @@ export default async function StudioAnalyticsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#e6e1d4]">
-            {(events ?? []).map((ev) => {
-              const evRows = rows.filter((r) => r.event_id === ev.id);
-              return (
-                <tr key={ev.id} className="hover:bg-[#f4f1e8]/50">
-                  <td className="px-5 py-3.5 font-medium text-[#1a1d1b]">{ev.title}</td>
-                  <td className="px-5 py-3.5 text-xs text-[#5d6058]">{ev.event_date}</td>
-                  <td className="px-5 py-3.5">{evRows.filter((r) => r.event_type === "qr_visit").length}</td>
-                  <td className="px-5 py-3.5">{evRows.filter((r) => r.event_type === "download_request").length}</td>
-                  <td className="px-5 py-3.5">{evRows.filter((r) => r.event_type === "selfie_attempt").length}</td>
-                  <td className="px-5 py-3.5 text-right">
-                    <Link
-                      href={`/events/${ev.id}?tab=analytics`}
-                      className="text-xs font-semibold text-[#0e4332] hover:underline"
-                    >
-                      View details
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-            {(events ?? []).length === 0 && (
+            {events.map((ev) => (
+              <tr key={ev.event_id} className="hover:bg-[#f4f1e8]/50">
+                <td className="px-5 py-3.5 font-medium text-[#1a1d1b]">{ev.title}</td>
+                <td className="px-5 py-3.5 text-xs text-[#5d6058]">{ev.event_date}</td>
+                <td className="px-5 py-3.5">{ev.qr_visits}</td>
+                <td className="px-5 py-3.5">{ev.downloads}</td>
+                <td className="px-5 py-3.5">{ev.selfie_searches}</td>
+                <td className="px-5 py-3.5 text-right">
+                  <Link
+                    href={`/events/${ev.event_id}?tab=analytics`}
+                    prefetch={true}
+                    className="text-xs font-semibold text-[#0e4332] hover:underline"
+                  >
+                    View details
+                  </Link>
+                </td>
+              </tr>
+            ))}
+            {events.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-5 py-12 text-center text-sm text-[#5d6058]">
                   Create an event to start tracking guest activity.
@@ -99,5 +75,13 @@ export default async function StudioAnalyticsPage() {
         </table>
       </div>
     </div>
+  );
+}
+
+export default function StudioAnalyticsPage() {
+  return (
+    <Suspense fallback={<AnalyticsPageSkeleton />}>
+      <AnalyticsContent />
+    </Suspense>
   );
 }

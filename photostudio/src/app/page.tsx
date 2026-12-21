@@ -1,14 +1,11 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getSessionProfile } from "@/lib/auth";
 import { ArrowRight, QrCode, ScanFace, ShieldCheck, Sparkles } from "lucide-react";
 
-export default async function HomePage() {
-  const profile = await getSessionProfile();
-  if (profile && profile.status !== "suspended") {
-    redirect("/events");
-  }
+// Statically prerendered & edge-cached. Signed-in users are redirected to /events
+// by middleware via local JWT verification (zero Supabase calls on /).
+export const revalidate = 3600;
 
+export default function HomePage() {
   return (
     <div className="min-h-screen bg-[#f4f1e8] text-[#1a1d1b]">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-6 sm:py-6">

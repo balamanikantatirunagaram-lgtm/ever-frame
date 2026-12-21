@@ -23,6 +23,14 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  // Keep dynamic & static route segments in the browser router cache so repeat
+  // in-app navigation paints instantaneously from memory with 0 network requests.
+  experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+  },
   // Face models and onnxruntime wasm bundle are served from /face/.
   // ~29.6 MB raw / ~17.9 MB gzipped over CDN, downloaded once and cached forever.
   // Intentionally no COOP/COEP here: those headers only take effect on HTML documents
@@ -41,6 +49,15 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
           { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        source: "/(login|signup)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, s-maxage=3600, stale-while-revalidate=86400",
+          },
         ],
       },
     ];
