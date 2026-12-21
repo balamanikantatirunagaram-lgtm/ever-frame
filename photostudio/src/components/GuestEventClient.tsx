@@ -493,7 +493,15 @@ export function GuestEventClient({
                   className="mt-0.5 h-4 w-4 accent-[#0e4332]"
                 />
                 <span>
-                  I consent to using my selfie strictly for a temporary search in this event only.
+                  I consent to using my selfie strictly for a temporary search in this event only.{" "}
+                  <a
+                    href="/biometric-notice"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-[#0e4332] underline"
+                  >
+                    Learn more
+                  </a>
                 </span>
               </label>
 
@@ -704,6 +712,22 @@ export function GuestEventClient({
           </div>
         </div>
       )}
+
+      <footer className="border-t border-[#e6e1d4] px-5 py-5 text-center text-[11px] text-[#5d6058]">
+        Powered by Everframe ·{" "}
+        <a href="/privacy" target="_blank" rel="noreferrer" className="underline hover:text-[#0e4332]">
+          Privacy
+        </a>{" "}
+        ·{" "}
+        <a
+          href="/biometric-notice"
+          target="_blank"
+          rel="noreferrer"
+          className="underline hover:text-[#0e4332]"
+        >
+          Biometric notice
+        </a>
+      </footer>
     </div>
   );
 }

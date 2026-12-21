@@ -188,6 +188,18 @@ function LoginForm() {
             </>
           )}
         </div>
+
+        <p className="mt-5 text-center text-[11px] text-[#5d6058]">
+          By continuing, you agree to our{" "}
+          <Link href="/terms" className="underline hover:text-[#0e4332]">
+            Terms
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="underline hover:text-[#0e4332]">
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     </div>
   );

@@ -52,7 +52,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/(login|signup)",
+        source: "/(login|signup|get-started|privacy|terms|biometric-notice)",
         headers: [
           {
             key: "Cache-Control",

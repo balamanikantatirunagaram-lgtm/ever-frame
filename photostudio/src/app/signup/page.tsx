@@ -190,6 +190,17 @@ export default function SignupPage() {
                 Sign in
               </Link>
             </p>
+            <p className="mt-3 text-center text-[11px] text-[#5d6058]">
+              By creating an account, you agree to our{" "}
+              <Link href="/terms" className="underline hover:text-[#0e4332]">
+                Terms
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy" className="underline hover:text-[#0e4332]">
+                Privacy Policy
+              </Link>
+              .
+            </p>
           </>
         )}
       </div>
