@@ -57,8 +57,8 @@ export class FaceQueryError extends Error {
   }
 }
 
-type OrtModule = typeof import("onnxruntime-web");
-type OrtSession = import("onnxruntime-web").InferenceSession;
+type OrtModule = typeof import("onnxruntime-web/wasm");
+type OrtSession = import("onnxruntime-web/wasm").InferenceSession;
 
 export type FaceEngine = {
   ort: OrtModule;
@@ -82,14 +82,17 @@ function modelBase(): string {
   return base.endsWith("/") ? base : `${base}/`;
 }
 
-/** Load ORT + both models once per browser tab. */
+/** Load ORT (WASM-only build) + both models once per browser tab. */
 export function loadFaceEngine(): Promise<FaceEngine> {
   if (enginePromise) return enginePromise;
   enginePromise = (async () => {
-    const ort = await import("onnxruntime-web");
-    // Single-threaded SIMD: avoids silent SharedArrayBuffer warnings and keeps
-    // R2 cross-origin images working without COEP: require-corp on HTML pages.
+    // Use the WASM-only entry so ORT loads ort-wasm-simd-threaded.{mjs,wasm}
+    // from /face/ instead of requesting missing *.jsep.{mjs,wasm} WebGPU files.
+    const ort = await import("onnxruntime-web/wasm");
+    // Single-threaded SIMD, no proxy worker: works reliably on Safari/iOS/Android
+    // without COOP/COEP headers that would block cross-origin R2 images.
     ort.env.wasm.numThreads = 1;
+    ort.env.wasm.proxy = false;
     const base = modelBase();
     ort.env.wasm.wasmPaths = base;
     const [detector, embedder] = await Promise.all([
@@ -97,7 +100,11 @@ export function loadFaceEngine(): Promise<FaceEngine> {
       ort.InferenceSession.create(`${base}w600k_mbf.onnx`, { executionProviders: ["wasm"] }),
     ]);
     return { ort, detector, embedder };
-  })();
+  })().catch((err) => {
+    // Never cache a rejected promise forever so retries work without a reload.
+    enginePromise = null;
+    throw err;
+  });
   return enginePromise;
 }
 

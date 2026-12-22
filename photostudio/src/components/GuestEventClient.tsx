@@ -228,7 +228,7 @@ export function GuestEventClient({
       return;
     }
     setSelfieLoading(true);
-    setSelfieStatus("Reading your selfie on this device…");
+    setSelfieStatus("Loading face scanner on this device (first time may take a few seconds)…");
     setSelfieMatches([]);
     try {
       // The selfie is embedded here, in the browser. Only the 512 numbers leave
@@ -239,6 +239,7 @@ export function GuestEventClient({
       let embedding: number[];
       try {
         const engine = await loadFaceEngine();
+        setSelfieStatus("Reading your selfie on this device…");
         const face = await embedSelfie(engine, file);
         embedding = face.embedding;
       } catch (err) {
@@ -263,6 +264,13 @@ export function GuestEventClient({
       if (Array.isArray(data.matches) && data.matches.length > 0) {
         setSelfieMatches(data.matches);
       }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "";
+      setSelfieStatus(
+        detail
+          ? `Could not run selfie search on this device (${detail.slice(0, 120)}). Please try again or browse all photos.`
+          : "Could not run selfie search on this device. Please try again or browse all photos.",
+      );
     } finally {
       setSelfieLoading(false);
     }
