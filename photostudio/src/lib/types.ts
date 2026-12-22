@@ -49,6 +49,7 @@ export interface EventRecord {
   watermark_downloads: boolean;
   media_source: MediaSource;
   retention_days: number;
+  page_config?: import("@/lib/page-config").EventPageConfig;
   expires_at: string | null;
   published_at: string | null;
   created_at: string;

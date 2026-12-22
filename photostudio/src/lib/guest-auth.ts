@@ -20,6 +20,7 @@ export interface GuestEventRow {
   allow_downloads: boolean;
   watermark_previews: boolean;
   watermark_downloads: boolean;
+  page_config?: Record<string, unknown> | null;
   expires_at: string | null;
 }
 
@@ -34,13 +35,22 @@ export async function getGuestEventBySlug(slug: string): Promise<GuestEventRow |
   // studio writes invalidate this process immediately.
   return cached(`event:${slug}`, EVENT_CACHE_TTL_MS, async () => {
     const service = createServiceSupabase();
-    const { data } = await service
+    const baseCols =
+      "id, slug, title, description, event_date, studio_name, cover_key, status, access_mode, access_version, allow_browse, allow_face_search, allow_downloads, watermark_previews, watermark_downloads, expires_at";
+    const { data, error } = await service
       .from("events")
-      .select(
-        "id, slug, title, description, event_date, studio_name, cover_key, status, access_mode, access_version, allow_browse, allow_face_search, allow_downloads, watermark_previews, watermark_downloads, expires_at",
-      )
+      .select(`${baseCols}, page_config`)
       .eq("slug", slug)
       .maybeSingle();
+
+    if (error && error.message?.includes("page_config")) {
+      const { data: fallback } = await service
+        .from("events")
+        .select(baseCols)
+        .eq("slug", slug)
+        .maybeSingle();
+      return (fallback as GuestEventRow) ?? null;
+    }
 
     return (data as GuestEventRow) ?? null;
   });

@@ -17,6 +17,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   Loader2,
+  Palette,
   QrCode,
   RefreshCw,
   Settings,
@@ -24,6 +25,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { EventPageDesigner } from "@/components/EventPageDesigner";
+import type { EventPageConfig } from "@/lib/page-config";
 import { formatBytes } from "@/lib/types";
 
 interface SafeEvent {
@@ -46,6 +49,7 @@ interface SafeEvent {
   watermark_downloads: boolean;
   media_source: "direct" | "drive" | "both";
   retention_days: number;
+  page_config?: EventPageConfig | null;
 }
 
 interface PhotoItem {
@@ -80,7 +84,7 @@ interface UploadTask {
   message?: string;
 }
 
-type TabId = "gallery" | "qr" | "drive" | "requests" | "analytics" | "settings";
+type TabId = "gallery" | "design" | "qr" | "drive" | "requests" | "analytics" | "settings";
 
 interface RemovalReport {
   id: string;
@@ -105,6 +109,7 @@ async function sha256File(file: File): Promise<string> {
 
 const tabs: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "gallery", label: "Gallery & Upload", icon: ImageIcon },
+  { id: "design", label: "Page Design", icon: Palette },
   { id: "qr", label: "Share & QR", icon: QrCode },
   { id: "drive", label: "Drive & Photos", icon: HardDrive },
   { id: "requests", label: "Requests", icon: Flag },
@@ -995,6 +1000,24 @@ export function EventWorkspaceClient({
       )}
 
       {/* Share & QR */}
+      {tab === "design" && (
+        <EventPageDesigner
+          eventId={event.id}
+          title={event.title}
+          description={event.description}
+          eventDate={event.event_date}
+          studioName={event.studio_name}
+          allowBrowse={event.allow_browse}
+          allowFaceSearch={event.allow_face_search}
+          directUrl={directUrl}
+          photos={photos}
+          initialConfig={event.page_config}
+          onSaved={(nextConfig) => {
+            setEvent((prev) => ({ ...prev, page_config: nextConfig }));
+          }}
+        />
+      )}
+
       {tab === "qr" && (
         <div className="grid gap-6 md:grid-cols-2">
           <div className="flex flex-col items-center rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] p-8 text-center">

@@ -7,6 +7,30 @@ import { deleteR2Objects } from "@/lib/r2";
 import { isR2Configured } from "@/lib/env";
 import { invalidateGuestEvent } from "@/lib/guest-cache";
 
+const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().or(z.literal(""));
+
+const pageConfigSchema = z
+  .object({
+    theme: z.enum(["classic", "editorial", "midnight", "sunset", "custom"]).optional(),
+    layout: z.enum(["centered", "hero_banner", "editorial_split"]).optional(),
+    font_style: z.enum(["sans", "serif"]).optional(),
+    bg_color: hexColorSchema,
+    card_color: hexColorSchema,
+    accent_color: hexColorSchema,
+    text_color: hexColorSchema,
+    tagline: z.string().trim().max(120).optional(),
+    location: z.string().trim().max(160).optional(),
+    welcome_note: z.string().trim().max(1200).optional(),
+    cta_face_label: z.string().trim().max(48).optional(),
+    cta_browse_label: z.string().trim().max(48).optional(),
+    featured_photo_ids: z.array(z.string().uuid()).max(6).optional(),
+    custom_html_enabled: z.boolean().optional(),
+    custom_html: z.string().max(15000).optional(),
+    custom_css: z.string().max(8000).optional(),
+    hide_everframe_badge: z.boolean().optional(),
+  })
+  .optional();
+
 const patchEventSchema = z.object({
   title: z.string().trim().min(2).max(120).optional(),
   description: z.string().trim().max(1000).optional(),
@@ -23,6 +47,7 @@ const patchEventSchema = z.object({
   watermark_downloads: z.boolean().optional(),
   media_source: z.enum(["direct", "drive", "both"]).optional(),
   retention_days: z.number().int().min(1).max(3650).optional(),
+  page_config: pageConfigSchema,
 });
 
 async function getOwnedEvent(eventId: string, ownerId: string) {
@@ -98,6 +123,7 @@ export async function PATCH(
   if (input.watermark_previews !== undefined) updates.watermark_previews = input.watermark_previews;
   if (input.watermark_downloads !== undefined) updates.watermark_downloads = input.watermark_downloads;
   if (input.media_source !== undefined) updates.media_source = input.media_source;
+  if (input.page_config !== undefined) updates.page_config = input.page_config;
 
   if (input.retention_days !== undefined) {
     updates.retention_days = input.retention_days;

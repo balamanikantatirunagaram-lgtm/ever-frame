@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Calendar,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -10,10 +11,17 @@ import {
   Grid,
   Loader2,
   Lock,
+  MapPin,
   ScanFace,
   ShieldCheck,
   X,
 } from "lucide-react";
+import {
+  type EventPageConfig,
+  buildSandboxedHtmlDoc,
+  normalizePageConfig,
+  resolveThemePalette,
+} from "@/lib/page-config";
 
 interface GuestEventInfo {
   id: string;
@@ -28,6 +36,8 @@ interface GuestEventInfo {
   allow_downloads: boolean;
   watermark_previews: boolean;
   cover_url: string | null;
+  page_config?: EventPageConfig;
+  featured_photos?: { id: string; thumb_url: string }[];
 }
 
 interface GuestPhoto {
@@ -68,6 +78,43 @@ export function GuestEventClient({
   const [cameraError, setCameraError] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  const pageConfig = useMemo(() => normalizePageConfig(event.page_config), [event.page_config]);
+  const palette = useMemo(() => resolveThemePalette(pageConfig), [pageConfig]);
+  const featuredPhotos = event.featured_photos ?? [];
+  const welcomeText = pageConfig.welcome_note || event.description;
+
+  const customSrcDoc = useMemo(() => {
+    if (!pageConfig.custom_html_enabled || !pageConfig.custom_html?.trim()) return "";
+    return buildSandboxedHtmlDoc({
+      html: pageConfig.custom_html,
+      css: pageConfig.custom_css,
+      palette,
+      fontStyle: pageConfig.font_style,
+      vars: {
+        title: event.title,
+        date: event.event_date,
+        studio: event.studio_name || "Everframe",
+        location: pageConfig.location || "",
+        tagline: pageConfig.tagline || "",
+        description: welcomeText || "",
+        cover_url: event.cover_url || "",
+      },
+    });
+  }, [
+    pageConfig.custom_html_enabled,
+    pageConfig.custom_html,
+    pageConfig.custom_css,
+    pageConfig.font_style,
+    pageConfig.location,
+    pageConfig.tagline,
+    palette,
+    event.title,
+    event.event_date,
+    event.studio_name,
+    event.cover_url,
+    welcomeText,
+  ]);
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
@@ -339,40 +386,223 @@ export function GuestEventClient({
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f1e8] text-[#1a1d1b]">
+    <div
+      className={`min-h-screen ${pageConfig.font_style === "serif" ? "font-serif" : "font-sans"}`}
+      style={{ backgroundColor: palette.bg, color: palette.text }}
+    >
       {/* Header / Cover Hero */}
       {view === "home" ? (
-        <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-between px-5 py-8">
+        <div
+          className={`mx-auto flex min-h-screen flex-col justify-between px-5 py-8 ${
+            pageConfig.layout === "editorial_split" ? "max-w-4xl" : "max-w-xl"
+          }`}
+        >
           <div>
             <div className="flex items-center justify-center gap-2.5">
               <img src="/logo.png" alt="Everframe" className="h-7 w-7 rounded-md object-cover" />
-              <span className="h-4 w-px bg-[#d7d2c4]" aria-hidden="true" />
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#5d6058]">
+              <span
+                className="h-4 w-px"
+                style={{ backgroundColor: palette.border }}
+                aria-hidden="true"
+              />
+              <p
+                className="text-xs font-semibold uppercase tracking-[0.18em]"
+                style={{ color: palette.muted }}
+              >
                 {event.studio_name || "Everframe"}
               </p>
             </div>
-            {event.cover_url && (
-              <div className="mt-5 aspect-[4/3] overflow-hidden rounded-3xl border border-[#d7d2c4] bg-[#ebe6d9] shadow-sm">
-                <img src={event.cover_url} alt={event.title} className="h-full w-full object-cover" />
+
+            {pageConfig.custom_html_enabled && customSrcDoc ? (
+              <div className="mt-6">
+                <iframe
+                  title={`${event.title} custom section`}
+                  sandbox=""
+                  srcDoc={customSrcDoc}
+                  className="min-h-[240px] w-full rounded-2xl border-0 bg-transparent"
+                />
+              </div>
+            ) : pageConfig.layout === "hero_banner" ? (
+              <div className="mt-6 space-y-5">
+                {event.cover_url && (
+                  <div
+                    className="relative aspect-[16/10] overflow-hidden rounded-3xl border shadow-sm"
+                    style={{ borderColor: palette.border }}
+                  >
+                    <img
+                      src={event.cover_url}
+                      alt={event.title}
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 p-6 text-white">
+                      {pageConfig.tagline && (
+                        <span className="mb-2 inline-block rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-semibold backdrop-blur-xs">
+                          {pageConfig.tagline}
+                        </span>
+                      )}
+                      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+                        {event.title}
+                      </h1>
+                      <p className="mt-1 text-xs text-white/85">
+                        {event.event_date}
+                        {pageConfig.location ? ` · ${pageConfig.location}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {!event.cover_url && (
+                  <div className="text-center">
+                    {pageConfig.tagline && (
+                      <span
+                        className="inline-block rounded-full px-3 py-0.5 text-xs font-semibold"
+                        style={{ backgroundColor: palette.pillBg, color: palette.pillText }}
+                      >
+                        {pageConfig.tagline}
+                      </span>
+                    )}
+                    <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+                      {event.title}
+                    </h1>
+                    <p className="mt-1.5 text-sm" style={{ color: palette.muted }}>
+                      {event.event_date}
+                      {pageConfig.location ? ` · ${pageConfig.location}` : ""}
+                    </p>
+                  </div>
+                )}
+
+                {welcomeText && (
+                  <p className="text-center text-sm leading-relaxed" style={{ color: palette.muted }}>
+                    {welcomeText}
+                  </p>
+                )}
+              </div>
+            ) : pageConfig.layout === "editorial_split" ? (
+              <div className="mt-8 grid items-center gap-8 md:grid-cols-12">
+                <div className="space-y-3 text-center md:col-span-6 md:text-left">
+                  {pageConfig.tagline && (
+                    <span
+                      className="inline-block rounded-full px-3 py-0.5 text-xs font-semibold"
+                      style={{ backgroundColor: palette.pillBg, color: palette.pillText }}
+                    >
+                      {pageConfig.tagline}
+                    </span>
+                  )}
+                  <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{event.title}</h1>
+                  <div
+                    className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs md:justify-start"
+                    style={{ color: palette.muted }}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {event.event_date}
+                    </span>
+                    {pageConfig.location && (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5" />
+                        {pageConfig.location}
+                      </span>
+                    )}
+                  </div>
+                  {welcomeText && (
+                    <p className="pt-1 text-sm leading-relaxed" style={{ color: palette.muted }}>
+                      {welcomeText}
+                    </p>
+                  )}
+                </div>
+
+                <div className="md:col-span-6">
+                  {event.cover_url ? (
+                    <div
+                      className="aspect-[4/3] overflow-hidden rounded-3xl border shadow-sm"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <img
+                        src={event.cover_url}
+                        alt={event.title}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  ) : featuredPhotos.length > 0 ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {featuredPhotos.slice(0, 4).map((p) => (
+                        <div
+                          key={p.id}
+                          className="aspect-square overflow-hidden rounded-2xl border"
+                          style={{ borderColor: palette.border }}
+                        >
+                          <img src={p.thumb_url} alt="" className="h-full w-full object-cover" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <div>
+                {event.cover_url && (
+                  <div
+                    className="mt-5 aspect-[4/3] overflow-hidden rounded-3xl border shadow-sm"
+                    style={{ borderColor: palette.border }}
+                  >
+                    <img
+                      src={event.cover_url}
+                      alt={event.title}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+                <div className="mt-6 text-center">
+                  {pageConfig.tagline && (
+                    <span
+                      className="mb-2 inline-block rounded-full px-3 py-0.5 text-xs font-semibold"
+                      style={{ backgroundColor: palette.pillBg, color: palette.pillText }}
+                    >
+                      {pageConfig.tagline}
+                    </span>
+                  )}
+                  <h1 className="text-3xl font-semibold tracking-tight">{event.title}</h1>
+                  <p className="mt-1.5 text-sm" style={{ color: palette.muted }}>
+                    {event.event_date}
+                    {pageConfig.location ? ` · ${pageConfig.location}` : ""}
+                  </p>
+                  {welcomeText && (
+                    <p className="mt-3 text-sm leading-relaxed" style={{ color: palette.muted }}>
+                      {welcomeText}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
-            <div className="mt-6 text-center">
-              <h1 className="text-3xl font-semibold tracking-tight">{event.title}</h1>
-              <p className="mt-1.5 text-sm text-[#5d6058]">{event.event_date}</p>
-              {event.description && (
-                <p className="mt-3 text-sm leading-relaxed text-[#5d6058]">{event.description}</p>
-              )}
-            </div>
 
-            <div className="mt-8 space-y-3">
+            {featuredPhotos.length > 0 &&
+              !(pageConfig.layout === "editorial_split" && !event.cover_url) && (
+                <div className="mt-6 grid grid-cols-3 gap-2">
+                  {featuredPhotos.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={openGallery}
+                      className="aspect-square overflow-hidden rounded-2xl border transition hover:scale-[1.02]"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <img src={p.thumb_url} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+            <div className="mx-auto mt-8 max-w-md space-y-3">
               {event.allow_face_search && (
                 <button
                   type="button"
                   onClick={() => setView("selfie")}
-                  className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-[#0e4332] px-5 py-4 text-base font-medium text-white shadow-sm hover:bg-[#0a3326]"
+                  className="flex w-full items-center justify-center gap-2.5 rounded-2xl px-5 py-4 text-base font-medium shadow-sm transition hover:opacity-95"
+                  style={{ backgroundColor: palette.accent, color: palette.accentText }}
                 >
                   <ScanFace className="h-5 w-5" />
-                  Find my photos
+                  {pageConfig.cta_face_label || "Find my photos"}
                 </button>
               )}
 
@@ -380,28 +610,46 @@ export function GuestEventClient({
                 <button
                   type="button"
                   onClick={openGallery}
-                  className={`flex w-full items-center justify-center gap-2.5 rounded-2xl px-5 py-4 text-base font-medium ${
+                  className="flex w-full items-center justify-center gap-2.5 rounded-2xl border px-5 py-4 text-base font-medium transition hover:opacity-90"
+                  style={
                     event.allow_face_search
-                      ? "border border-[#d7d2c4] bg-[#fbf9f3] text-[#0e4332] hover:bg-[#ebe6d9]"
-                      : "bg-[#0e4332] text-white hover:bg-[#0a3326]"
-                  }`}
+                      ? {
+                          backgroundColor: palette.card,
+                          borderColor: palette.border,
+                          color: palette.text,
+                        }
+                      : {
+                          backgroundColor: palette.accent,
+                          borderColor: palette.accent,
+                          color: palette.accentText,
+                        }
+                  }
                 >
                   <Grid className="h-5 w-5" />
-                  View all photos
+                  {pageConfig.cta_browse_label || "View all photos"}
                 </button>
               )}
 
               {!event.allow_browse && !event.allow_face_search && (
-                <div className="rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] p-5 text-center text-sm text-[#5d6058]">
+                <div
+                  className="rounded-2xl border p-5 text-center text-sm"
+                  style={{
+                    backgroundColor: palette.card,
+                    borderColor: palette.border,
+                    color: palette.muted,
+                  }}
+                >
                   This event gallery is not yet open for browsing. Please check back shortly.
                 </div>
               )}
             </div>
           </div>
 
-          <p className="mt-10 text-center text-[11px] text-[#7a7c73]">
-            Powered by Everframe · No app installation required
-          </p>
+          {!pageConfig.hide_everframe_badge && (
+            <p className="mt-10 text-center text-[11px]" style={{ color: palette.muted }}>
+              Powered by Everframe · No app installation required
+            </p>
+          )}
         </div>
       ) : (
         <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
@@ -721,18 +969,16 @@ export function GuestEventClient({
         </div>
       )}
 
-      <footer className="border-t border-[#e6e1d4] px-5 py-5 text-center text-[11px] text-[#5d6058]">
+      <footer
+        className="border-t px-5 py-5 text-center text-[11px]"
+        style={{ borderColor: palette.border, color: palette.muted }}
+      >
         Powered by Everframe ·{" "}
-        <a href="/privacy" target="_blank" rel="noreferrer" className="underline hover:text-[#0e4332]">
+        <a href="/privacy" target="_blank" rel="noreferrer" className="underline">
           Privacy
         </a>{" "}
         ·{" "}
-        <a
-          href="/biometric-notice"
-          target="_blank"
-          rel="noreferrer"
-          className="underline hover:text-[#0e4332]"
-        >
+        <a href="/biometric-notice" target="_blank" rel="noreferrer" className="underline">
           Biometric notice
         </a>
       </footer>
