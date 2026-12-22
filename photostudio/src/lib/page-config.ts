@@ -135,6 +135,17 @@ export function normalizePageConfig(raw: unknown): EventPageConfig {
   };
 }
 
+function contrastTextForHex(hex: string): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return "#ffffff";
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  // Relative luminance check (WCAG threshold)
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#161614" : "#ffffff";
+}
+
 export function resolveThemePalette(config: EventPageConfig): ThemePalette {
   if (config.theme !== "custom") {
     return THEME_PRESETS[config.theme] ?? THEME_PRESETS.classic;
@@ -149,10 +160,10 @@ export function resolveThemePalette(config: EventPageConfig): ThemePalette {
     card,
     border: `${text}22`,
     accent,
-    accentText: "#ffffff",
+    accentText: contrastTextForHex(accent),
     text,
-    muted: `${text}aa`,
-    pillBg: `${accent}18`,
+    muted: `${text}b3`,
+    pillBg: `${accent}20`,
     pillText: accent,
   };
 }

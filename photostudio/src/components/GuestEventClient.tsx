@@ -342,22 +342,38 @@ export function GuestEventClient({
     }, "image/jpeg", 0.92);
   }
 
-  // Locked private event screen
+  // Locked private event screen (themed with event palette)
   if (!unlocked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f4f1e8] px-4 py-12">
-        <div className="w-full max-w-sm rounded-3xl border border-[#d7d2c4] bg-[#fbf9f3] p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0e4332] text-white">
+      <div
+        className={`flex min-h-screen items-center justify-center px-4 py-12 ${
+          pageConfig.font_style === "serif" ? "font-serif" : "font-sans"
+        }`}
+        style={{ backgroundColor: palette.bg, color: palette.text }}
+      >
+        <div
+          className="w-full max-w-sm rounded-3xl border p-8 text-center shadow-sm"
+          style={{ backgroundColor: palette.card, borderColor: palette.border }}
+        >
+          <div
+            className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
+            style={{ backgroundColor: palette.accent, color: palette.accentText }}
+          >
             <Lock className="h-5 w-5" />
           </div>
-          <p className="mt-4 text-xs font-medium uppercase tracking-widest text-[#5d6058]">
+          <p
+            className="mt-4 text-xs font-medium uppercase tracking-widest"
+            style={{ color: palette.muted }}
+          >
             {event.studio_name || "Everframe"}
           </p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{event.title}</h1>
-          <p className="mt-2 text-sm text-[#5d6058]">Enter the event access code to continue.</p>
+          <p className="mt-2 text-sm" style={{ color: palette.muted }}>
+            Enter the event access code to continue.
+          </p>
 
           {unlockError && (
-            <div className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-xs text-rose-400">
               {unlockError}
             </div>
           )}
@@ -369,12 +385,18 @@ export function GuestEventClient({
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="Access code"
-              className="w-full rounded-xl border border-[#d7d2c4] bg-[#f4f1e8] px-4 py-3 text-center text-sm tracking-widest outline-none focus:border-[#0e4332]"
+              className="w-full rounded-xl border px-4 py-3 text-center text-sm tracking-widest outline-none"
+              style={{
+                backgroundColor: palette.bg,
+                borderColor: palette.border,
+                color: palette.text,
+              }}
             />
             <button
               type="submit"
               disabled={unlocking}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0e4332] px-4 py-3 text-sm font-medium text-white hover:bg-[#0a3326] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition hover:opacity-95 disabled:opacity-60"
+              style={{ backgroundColor: palette.accent, color: palette.accentText }}
             >
               {unlocking && <Loader2 className="h-4 w-4 animate-spin" />}
               Unlock gallery
@@ -660,7 +682,12 @@ export function GuestEventClient({
                 stopCamera();
                 setView("home");
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#d7d2c4] bg-[#fbf9f3] px-3 py-2 text-xs font-medium hover:bg-[#ebe6d9]"
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition hover:opacity-85"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: palette.border,
+                color: palette.text,
+              }}
             >
               <ChevronLeft className="h-4 w-4" />
               {event.title}
@@ -669,10 +696,11 @@ export function GuestEventClient({
               <button
                 type="button"
                 onClick={() => setView("selfie")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0e4332] px-3.5 py-2 text-xs font-medium text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition hover:opacity-95"
+                style={{ backgroundColor: palette.accent, color: palette.accentText }}
               >
                 <ScanFace className="h-4 w-4" />
-                Find my photos
+                {pageConfig.cta_face_label || "Find my photos"}
               </button>
             )}
           </div>
@@ -680,7 +708,14 @@ export function GuestEventClient({
           {view === "gallery" && (
             <div className="space-y-6">
               {photos.length === 0 && !loadingPhotos ? (
-                <div className="rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] py-20 text-center text-sm text-[#5d6058]">
+                <div
+                  className="rounded-2xl border py-20 text-center text-sm"
+                  style={{
+                    backgroundColor: palette.card,
+                    borderColor: palette.border,
+                    color: palette.muted,
+                  }}
+                >
                   No photos published yet. Refresh shortly as new images arrive.
                 </div>
               ) : (
@@ -694,7 +729,11 @@ export function GuestEventClient({
                         setLightboxList(photos);
                         setLightboxIdx(idx);
                       }}
-                      className="aspect-[4/3] overflow-hidden rounded-xl border border-[#d7d2c4] bg-[#ebe6d9] focus:outline-none focus:ring-2 focus:ring-[#0e4332]"
+                      className="aspect-[4/3] overflow-hidden rounded-xl border focus:outline-none focus:ring-2"
+                      style={{
+                        backgroundColor: palette.card,
+                        borderColor: palette.border,
+                      }}
                     >
                       {photo.thumb_url && (
                         <img
@@ -710,7 +749,7 @@ export function GuestEventClient({
               )}
 
               {loadingPhotos && (
-                <div className="flex items-center justify-center py-8 text-sm text-[#5d6058]">
+                <div className="flex items-center justify-center py-8 text-sm" style={{ color: palette.muted }}>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading photos…
                 </div>
               )}
@@ -720,7 +759,12 @@ export function GuestEventClient({
                   <button
                     type="button"
                     onClick={() => fetchPhotos(nextCursor)}
-                    className="rounded-xl border border-[#d7d2c4] bg-[#fbf9f3] px-5 py-2.5 text-sm font-medium hover:bg-[#ebe6d9]"
+                    className="rounded-xl border px-5 py-2.5 text-sm font-medium transition hover:opacity-85"
+                    style={{
+                      backgroundColor: palette.card,
+                      borderColor: palette.border,
+                      color: palette.text,
+                    }}
                   >
                     Load more photos
                   </button>
@@ -730,23 +774,38 @@ export function GuestEventClient({
           )}
 
           {view === "selfie" && (
-            <div className="mx-auto max-w-md space-y-5 rounded-3xl border border-[#d7d2c4] bg-[#fbf9f3] p-6 sm:p-8">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#5d6058]">
-                <ShieldCheck className="h-4 w-4 text-[#0e4332]" />
+            <div
+              className="mx-auto max-w-md space-y-5 rounded-3xl border p-6 sm:p-8"
+              style={{
+                backgroundColor: palette.card,
+                borderColor: palette.border,
+                color: palette.text,
+              }}
+            >
+              <div className="flex items-center gap-2 text-xs font-medium" style={{ color: palette.muted }}>
+                <ShieldCheck className="h-4 w-4" style={{ color: palette.accent }} />
                 Consent-based · Event-only · Temporary search
               </div>
               <h2 className="text-xl font-semibold tracking-tight">Find your photos</h2>
-              <p className="text-sm leading-relaxed text-[#5d6058]">
+              <p className="text-sm leading-relaxed" style={{ color: palette.muted }}>
                 Take a quick selfie to search for likely matches inside <strong>{event.title}</strong> only.
                 Your selfie is not saved permanently, not used to identify anyone else, and excluded from analytics and model training.
               </p>
 
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-[#f4f1e8] p-3.5 text-xs text-[#5d6058]">
+              <label
+                className="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs"
+                style={{
+                  backgroundColor: palette.bg,
+                  borderColor: palette.border,
+                  color: palette.muted,
+                }}
+              >
                 <input
                   type="checkbox"
                   checked={consent}
                   onChange={(e) => setConsent(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#0e4332]"
+                  className="mt-0.5 h-4 w-4"
+                  style={{ accentColor: palette.accent }}
                 />
                 <span>
                   I consent to using my selfie strictly for a temporary search in this event only.{" "}
@@ -754,7 +813,8 @@ export function GuestEventClient({
                     href="/biometric-notice"
                     target="_blank"
                     rel="noreferrer"
-                    className="font-medium text-[#0e4332] underline"
+                    className="font-medium underline"
+                    style={{ color: palette.text }}
                   >
                     Learn more
                   </a>
@@ -762,7 +822,14 @@ export function GuestEventClient({
               </label>
 
               {cameraError && (
-                <div className="rounded-xl bg-[#f5ecd8] px-3 py-2 text-xs text-[#7a5414]">
+                <div
+                  className="rounded-xl border px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: palette.pillBg,
+                    borderColor: palette.border,
+                    color: palette.pillText,
+                  }}
+                >
                   {cameraError}
                 </div>
               )}
@@ -780,7 +847,12 @@ export function GuestEventClient({
                     <button
                       type="button"
                       onClick={stopCamera}
-                      className="rounded-xl border border-[#d7d2c4] px-4 py-3 text-sm font-medium hover:bg-[#ebe6d9]"
+                      className="rounded-xl border px-4 py-3 text-sm font-medium transition hover:opacity-85"
+                      style={{
+                        backgroundColor: palette.bg,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      }}
                     >
                       Cancel
                     </button>
@@ -788,10 +860,11 @@ export function GuestEventClient({
                       type="button"
                       disabled={selfieLoading || !consent}
                       onClick={captureAndSearch}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#0e4332] px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition hover:opacity-95 disabled:opacity-50"
+                      style={{ backgroundColor: palette.accent, color: palette.accentText }}
                     >
                       <Camera className="h-4 w-4" />
-                      Capture & search
+                      Capture &amp; search
                     </button>
                   </div>
                 </div>
@@ -800,12 +873,20 @@ export function GuestEventClient({
                   <button
                     type="button"
                     onClick={startCamera}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0e4332] px-4 py-3 text-sm font-medium text-white hover:bg-[#0a3326]"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition hover:opacity-95"
+                    style={{ backgroundColor: palette.accent, color: palette.accentText }}
                   >
                     <Camera className="h-4 w-4" />
                     Open front camera
                   </button>
-                  <label className="flex w-full cursor-pointer items-center justify-center rounded-xl border border-[#d7d2c4] px-4 py-3 text-sm font-medium hover:bg-[#ebe6d9]">
+                  <label
+                    className="flex w-full cursor-pointer items-center justify-center rounded-xl border px-4 py-3 text-sm font-medium transition hover:opacity-85"
+                    style={{
+                      backgroundColor: palette.bg,
+                      borderColor: palette.border,
+                      color: palette.text,
+                    }}
+                  >
                     Upload selfie instead
                     <input
                       type="file"
@@ -822,13 +903,20 @@ export function GuestEventClient({
               )}
 
               {selfieLoading && (
-                <div className="flex items-center justify-center gap-2 text-xs text-[#5d6058]">
+                <div className="flex items-center justify-center gap-2 text-xs" style={{ color: palette.muted }}>
                   <Loader2 className="h-4 w-4 animate-spin" /> Processing temporary selfie…
                 </div>
               )}
 
               {selfieStatus && (
-                <div className="rounded-xl border border-[#d7d2c4] bg-[#f4f1e8] p-3.5 text-xs leading-relaxed text-[#5d6058]">
+                <div
+                  className="rounded-xl border p-3.5 text-xs leading-relaxed"
+                  style={{
+                    backgroundColor: palette.bg,
+                    borderColor: palette.border,
+                    color: palette.muted,
+                  }}
+                >
                   {selfieStatus}
                 </div>
               )}
@@ -836,7 +924,7 @@ export function GuestEventClient({
               {selfieMatches.length > 0 && (
                 <div className="space-y-3 pt-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#0e4332]">
+                    <p className="text-xs font-semibold" style={{ color: palette.text }}>
                       Likely matches ({selfieMatches.length})
                     </p>
                     {event.allow_downloads && selfieMatches.length > 1 && (
@@ -844,7 +932,8 @@ export function GuestEventClient({
                         type="button"
                         disabled={downloadingAll}
                         onClick={handleDownloadAllMatches}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0e4332] px-3 py-1.5 text-[11px] font-medium text-white hover:bg-[#0a3326] disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium transition hover:opacity-95 disabled:opacity-50"
+                        style={{ backgroundColor: palette.accent, color: palette.accentText }}
                       >
                         <Download className="h-3.5 w-3.5" />
                         {downloadingAll ? "Downloading…" : "Download all"}
@@ -861,7 +950,11 @@ export function GuestEventClient({
                           setLightboxList(selfieMatches);
                           setLightboxIdx(idx);
                         }}
-                        className="aspect-[4/3] overflow-hidden rounded-xl border border-[#d7d2c4] bg-[#ebe6d9] focus:outline-none focus:ring-2 focus:ring-[#0e4332]"
+                        className="aspect-[4/3] overflow-hidden rounded-xl border focus:outline-none focus:ring-2"
+                        style={{
+                          backgroundColor: palette.bg,
+                          borderColor: palette.border,
+                        }}
                       >
                         {photo.thumb_url && (
                           <img
@@ -883,9 +976,10 @@ export function GuestEventClient({
                     stopCamera();
                     openGallery();
                   }}
-                  className="w-full text-center text-xs font-medium text-[#5d6058] hover:text-[#0e4332]"
+                  className="w-full text-center text-xs font-medium underline-offset-2 hover:underline"
+                  style={{ color: palette.muted }}
                 >
-                  Decline & browse all photos instead
+                  Decline &amp; browse all photos instead
                 </button>
               )}
             </div>
