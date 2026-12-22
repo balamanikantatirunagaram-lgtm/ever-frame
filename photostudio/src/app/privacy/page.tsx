@@ -78,6 +78,13 @@ export default function PrivacyPolicyPage() {
                 Google Drive. OAuth refresh tokens are encrypted at rest with AES-256-GCM and may
                 be revoked at any time from your event settings or Google Account permissions.
               </li>
+              <li>
+                <strong>Google Photos Picker (<code>photospicker.mediaitems.readonly</code>):</strong>{" "}
+                one-time read-only access strictly to the specific photos you manually select in
+                Google&apos;s official Photos Picker UI for import into an event. Everframe cannot
+                browse your broader Google Photos library and does not store a Google Photos refresh
+                token.
+              </li>
             </ul>
             <p className="font-medium text-[#0e4332]">
               Everframe&apos;s use and transfer to any other app of information received from Google

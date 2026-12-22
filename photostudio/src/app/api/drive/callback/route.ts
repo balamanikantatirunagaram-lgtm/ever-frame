@@ -7,6 +7,11 @@ import {
   getStartPageToken,
   syncEventDrive,
 } from "@/lib/drive";
+import {
+  PHOTOS_TOKEN_COOKIE,
+  createPickerSession,
+  exchangePhotosPickerCode,
+} from "@/lib/google-photos";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -36,6 +41,45 @@ export async function GET(request: NextRequest) {
 
   const backToEvent = `${origin}/events/${state.eventId}?tab=drive`;
   const service = createServiceSupabase();
+
+  // Official Google Photos Picker API flow (reuses the same Google OAuth redirect URI).
+  if (state.purpose === "photos_picker") {
+    try {
+      const { data: event } = await service
+        .from("events")
+        .select("id")
+        .eq("id", state.eventId)
+        .eq("owner_id", state.userId)
+        .maybeSingle();
+
+      if (!event) {
+        return NextResponse.redirect(`${backToEvent}&picker_error=event_not_found`, { status: 303 });
+      }
+
+      const tokens = await exchangePhotosPickerCode(code);
+      const session = await createPickerSession(tokens.accessToken);
+      const encryptedAccess = encryptSecret(tokens.accessToken);
+
+      const res = NextResponse.redirect(
+        `${backToEvent}&picker_session=${encodeURIComponent(session.id)}`,
+        { status: 303 },
+      );
+      res.cookies.set(PHOTOS_TOKEN_COOKIE, encryptedAccess, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: Math.min(tokens.expiresIn || 3600, 1800),
+      });
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "photos_picker_failed";
+      return NextResponse.redirect(
+        `${backToEvent}&picker_error=${encodeURIComponent(msg.slice(0, 140))}`,
+        { status: 303 },
+      );
+    }
+  }
 
   try {
     const [{ data: event }, { data: conn }] = await Promise.all([

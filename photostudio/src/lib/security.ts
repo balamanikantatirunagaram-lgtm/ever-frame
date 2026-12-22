@@ -62,7 +62,13 @@ export function decryptSecret(ciphertext: string): string {
   return decrypted.toString("utf8");
 }
 
-export function signOAuthState(payload: { eventId: string; userId: string }): string {
+export interface OAuthStatePayload {
+  eventId: string;
+  userId: string;
+  purpose?: "drive" | "photos_picker";
+}
+
+export function signOAuthState(payload: OAuthStatePayload): string {
   const secret = getServerEnv().tokenEncryptionKey || "everframe-state-fallback";
   const body = Buffer.from(
     JSON.stringify({ ...payload, exp: Date.now() + 15 * 60 * 1000, nonce: generateOpaqueToken(6) }),
@@ -71,7 +77,7 @@ export function signOAuthState(payload: { eventId: string; userId: string }): st
   return `${body}.${sig}`;
 }
 
-export function verifyOAuthState(token: string): { eventId: string; userId: string } | null {
+export function verifyOAuthState(token: string): OAuthStatePayload | null {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
@@ -84,7 +90,11 @@ export function verifyOAuthState(token: string): { eventId: string; userId: stri
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     if (!parsed.eventId || !parsed.userId || typeof parsed.exp !== "number") return null;
     if (Date.now() > parsed.exp) return null;
-    return { eventId: String(parsed.eventId), userId: String(parsed.userId) };
+    return {
+      eventId: String(parsed.eventId),
+      userId: String(parsed.userId),
+      purpose: parsed.purpose === "photos_picker" ? "photos_picker" : "drive",
+    };
   } catch {
     return null;
   }

@@ -106,7 +106,7 @@ async function sha256File(file: File): Promise<string> {
 const tabs: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "gallery", label: "Gallery & Upload", icon: ImageIcon },
   { id: "qr", label: "Share & QR", icon: QrCode },
-  { id: "drive", label: "Google Drive", icon: HardDrive },
+  { id: "drive", label: "Drive & Photos", icon: HardDrive },
   { id: "requests", label: "Requests", icon: Flag },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "settings", label: "Settings", icon: Settings },
@@ -164,6 +164,17 @@ export function EventWorkspaceClient({
     }
     const err = searchParams.get("drive_error");
     return err ? `Drive connection error: ${err}` : "";
+  });
+
+  const [pickerSessionId, setPickerSessionId] = useState<string | null>(
+    () => searchParams.get("picker_session"),
+  );
+  const [pickerUri, setPickerUri] = useState<string | null>(null);
+  const [pickerConnecting, setPickerConnecting] = useState(false);
+  const [pickerImporting, setPickerImporting] = useState(false);
+  const [pickerMsg, setPickerMsg] = useState(() => {
+    const err = searchParams.get("picker_error");
+    return err ? `Google Photos error: ${err}` : "";
   });
 
   const [analytics, setAnalytics] = useState<Record<string, number> | null>(() => {
@@ -575,6 +586,86 @@ export function EventWorkspaceClient({
       );
       await loadReports();
       if (removePhoto) await loadPhotos();
+    }
+  }
+
+  const handleImportPickedPhotos = useCallback(
+    async (sid: string) => {
+      setPickerImporting(true);
+      setPickerMsg("Importing selected photos into your event gallery…");
+      try {
+        const res = await fetch(`/api/events/${event.id}/photos-picker/import`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Import failed");
+        const s = data.summary as { imported: number; skipped: number; failed: number };
+        setPickerMsg(
+          `Imported ${s.imported} photo(s)` +
+            (s.skipped ? `, ${s.skipped} skipped (duplicate/video)` : "") +
+            (s.failed ? `, ${s.failed} failed` : "") +
+            ".",
+        );
+        setPickerSessionId(null);
+        setPickerUri(null);
+        await loadPhotos();
+      } catch (err) {
+        setPickerMsg(err instanceof Error ? err.message : "Google Photos import failed");
+      } finally {
+        setPickerImporting(false);
+      }
+    },
+    [event.id, loadPhotos],
+  );
+
+  useEffect(() => {
+    if (!pickerSessionId || pickerImporting) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function poll() {
+      try {
+        const res = await fetch(
+          `/api/events/${event.id}/photos-picker/session?sessionId=${encodeURIComponent(pickerSessionId!)}`,
+        );
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok) {
+          setPickerMsg(data.error || "Could not check Google Photos session.");
+          setPickerSessionId(null);
+          return;
+        }
+        if (data.pickerUri) setPickerUri(data.pickerUri);
+        if (data.mediaItemsSet) {
+          await handleImportPickedPhotos(pickerSessionId!);
+          return;
+        }
+      } catch {
+        // Keep polling while transient error clears
+      }
+      if (!cancelled) timer = setTimeout(poll, 3000);
+    }
+
+    poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [pickerSessionId, pickerImporting, event.id, handleImportPickedPhotos]);
+
+  async function handleConnectGooglePhotos() {
+    setPickerConnecting(true);
+    setPickerMsg("");
+    try {
+      const res = await fetch(`/api/events/${event.id}/photos-picker/connect`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not start Google Photos authorization");
+      window.location.href = data.auth_url;
+    } catch (err) {
+      setPickerMsg(err instanceof Error ? err.message : "Failed to connect Google Photos");
+      setPickerConnecting(false);
     }
   }
 
@@ -995,7 +1086,95 @@ export function EventWorkspaceClient({
 
       {/* Google Drive (Phase 3 ready) */}
       {tab === "drive" && (
-        <div className="max-w-2xl space-y-5 rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] p-6">
+        <div className="max-w-2xl space-y-5">
+          {/* Google Photos Picker (one-time import) */}
+          <div className="space-y-4 rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold">Import from Google Photos</h2>
+                <p className="mt-1 text-xs text-[#5d6058]">
+                  Uses Google&apos;s official Photos Picker (one-time selection, up to 50 photos per batch). Copies selected photos straight into Cloudflare R2.
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full border border-[#0e4332]/20 bg-[#e7efe9] px-2.5 py-0.5 text-[11px] font-medium text-[#0e4332]">
+                One-time import
+              </span>
+            </div>
+
+            {pickerMsg && (
+              <p className="rounded-xl border border-[#d7d2c4] bg-[#f4f1e8] px-3.5 py-2.5 text-xs text-[#1a1d1b]">
+                {pickerMsg}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!pickerSessionId && (
+                <button
+                  type="button"
+                  disabled={pickerConnecting || pickerImporting || !driveOAuthConfigured}
+                  onClick={handleConnectGooglePhotos}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0e4332] px-4 py-2 text-sm font-medium text-white hover:bg-[#0a3326] disabled:opacity-50"
+                >
+                  {pickerConnecting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Select from Google Photos
+                </button>
+              )}
+
+              {pickerSessionId && pickerUri && !pickerImporting && (
+                <>
+                  <a
+                    href={`${pickerUri}/autoclose`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0e4332] px-4 py-2 text-sm font-medium text-white hover:bg-[#0a3326]"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Open Google Photos Picker
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleImportPickedPhotos(pickerSessionId)}
+                    className="rounded-xl border border-[#d7d2c4] bg-[#fbf9f3] px-4 py-2 text-sm font-medium text-[#0e4332] hover:bg-[#ebe6d9]"
+                  >
+                    I&apos;m done selecting
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerSessionId(null);
+                      setPickerUri(null);
+                      setPickerMsg("");
+                    }}
+                    className="px-3 py-2 text-xs text-[#5d6058] hover:text-[#1a1d1b]"
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+
+              {pickerSessionId && !pickerUri && !pickerImporting && (
+                <span className="inline-flex items-center gap-2 text-xs text-[#5d6058]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0e4332]" />
+                  Preparing Google Photos Picker…
+                </span>
+              )}
+
+              {pickerImporting && (
+                <span className="inline-flex items-center gap-2 text-xs font-medium text-[#0e4332]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Importing selected photos…
+                </span>
+              )}
+            </div>
+
+            {pickerSessionId && pickerUri && !pickerImporting && (
+              <p className="text-[11px] text-[#5d6058]">
+                Waiting for your selection — once you tap Done in Google Photos, Everframe imports them automatically.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-5 rounded-2xl border border-[#d7d2c4] bg-[#fbf9f3] p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold">Google Drive folder sync</h2>
@@ -1123,6 +1302,7 @@ export function EventWorkspaceClient({
               )}
             </div>
           )}
+          </div>
         </div>
       )}
 
