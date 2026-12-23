@@ -1,46 +1,38 @@
-# Everframe v0.1
+# Everframe
 
-Event photography delivery platform built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Supabase**, and **Cloudflare R2**.
+Event photography delivery platform built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS**, **Supabase (`pgvector`)**, and **Cloudflare R2**.
 
-## Project structure
+## Structure
 
-- `photostudio/` (`http://localhost:3000`) — Photographer dashboard + Guest event microsite (`/e/:slug`) + QR attribution route (`/q/:token`)
-- `admin/` (`http://localhost:3001`) — Platform administrator operations console (`ADM-01`–`ADM-05`)
-- `supabase/migrations/` — Postgres schema, `pgvector` support, RLS policies, and initial admin promotion (`balabot0204@gmail.com`)
-- `.env` — Shared environment variables (never commit; see `.env.example`)
+- `photostudio/` (`:3000`) — Photographer Studio, Guest event microsite (`/e/:slug`), QR route (`/q/:token`), marketing/legal pages (`/`, `/get-started`, `/privacy`, `/terms`, `/biometric-notice`), and installable PWA.
+- `admin/` (`:3001`) — Platform Admin Console (overview, per-photographer storage & analytics, event moderation, operations/takedowns, audit logs, settings).
+- `supabase/migrations/` — PostgreSQL + `pgvector` migrations (`0001` through `0017`).
+- `.env` — Shared local environment variables (never committed; see `.env.example`).
 
-## Setup steps
+## Setup
 
-### 1. Apply database migrations
-Open **Supabase Dashboard → SQL Editor** and run in order:
-1. `supabase/migrations/0001_initial_schema.sql`
-2. *(Optional, if `balabot0204@gmail.com` already signed up before step 1)* `supabase/migrations/0002_promote_admin.sql`
-3. `supabase/migrations/0003_face_threshold_setting.sql`
-4. `supabase/migrations/0004_pgvector_hnsw_index.sql`
-5. `supabase/migrations/0005_face_embeddings_partitioned.sql`
-6. `supabase/migrations/0006_match_event_faces_hnsw.sql`
-7. `supabase/migrations/0007_storage_used_counter.sql`
-8. `supabase/migrations/0008_face_threshold_arcface.sql`
-9. `supabase/migrations/0009_enforce_face_embeddings_rls.sql` *(safety check enforcing RLS on partitioned `face_embeddings`)*
+### 1. Database migrations
+Run `supabase/migrations/0001` through `0017` in order in **Supabase Dashboard → SQL Editor** (skip `0002` and `0011` on a clean install).
 
-### 2. Configure Cloudflare R2 CORS
-In **Cloudflare Dashboard → R2 → `everframe` → Settings → CORS Policy**, allow `GET`, `PUT`, `HEAD` from `http://localhost:3000` and `http://localhost:3001` with `AllowedHeaders: ["*"]` and `ExposeHeaders: ["ETag", "Content-Length", "Content-Type"]`.
+### 2. Cloudflare R2 CORS
+In **Cloudflare R2 → Bucket → Settings → CORS Policy**, allow `GET`, `PUT`, `HEAD` from your app origins (`http://localhost:3000`, `http://localhost:3001`, and your production Vercel/custom domains) with `AllowedHeaders: ["*"]` and `ExposeHeaders: ["ETag", "Content-Length", "Content-Type"]`.
 
-### 3. Install dependencies & run both apps
+### 3. Run locally
 ```bash
-# Terminal 1 — Photographer Studio & Guest Microsite (:3000)
+# Terminal 1 — Studio & Guest Microsite (:3000)
 cd photostudio && npm install && npm run dev
 
 # Terminal 2 — Admin Console (:3001)
 cd admin && npm install && npm run dev
 ```
 
-### 4. First admin account
-Sign up once via `http://localhost:3000/signup` with `balabot0204@gmail.com` (the DB trigger automatically assigns `role = 'admin'`). Then sign in at `http://localhost:3001/login`. Enable MFA in Supabase Auth before production launch.
+### 4. Admin access
+Sign up with `balabot0204@gmail.com` (`0001` auto-promotes this address to `role = 'admin'`), then sign in at `admin` (`/login`). Enable MFA in Supabase Auth before production launch.
 
-## Phase 3 & 4 notes
-- **Google Drive auto-sync (Phase 3):** Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` to `.env` when ready to wire OAuth + `changes.watch`.
-- **Selfie face search (Phase 4):** runs **100% free in the browser** via `onnxruntime-web` (single-threaded SIMD). `photostudio/src/lib/face-embed-client.ts` loads SCRFD (`det_500m.onnx`, 2.41 MB raw / 2.23 MB gzip), ArcFace `w600k_mbf.onnx` (12.99 MB raw / 12.05 MB gzip), and `ort-wasm-simd-threaded.wasm` (14.16 MB raw / 3.63 MB gzip) — **~29.6 MB raw / ~17.9 MB gzipped over CDN**, cached immutably after first load. Raw selfies never leave the guest's phone; only a 512-d unit vector is sent to `/api/guest/[slug]/search` (`pgvector` HNSW partitioned index). Event photos auto-index in the photographer's browser right after upload or Drive **Sync now** (photos synced while the tab is closed index the next time the event tab is opened).
-  - `face_embeddings.model_version` is a hard filter in `match_event_faces()`: run migrations `0005`–`0009` and re-index any old `facenet-vggface2` events (incompatible with ArcFace vectors).
-  - Default match threshold is `0.40` (tunable live in Admin → Settings via `platform_settings.face_match_threshold`).
-  - **Licensing:** Bundled InsightFace `buffalo_s` weights (`det_500m.onnx`, `w600k_mbf.onnx`) are for **non-commercial research use only**. Resolve commercial licensing or swap weights before charging paying clients.
+## Architecture & Launch Notes
+
+- **On-device selfie search:** Runs 100% in the browser via `onnxruntime-web/wasm` (`det_500m.onnx` + `w600k_mbf.onnx` + `ort-wasm-simd-threaded.wasm` in `photostudio/public/face/`). Raw selfies never leave the guest's device; only a 512-d unit vector is matched against `pgvector` (`face_match_threshold`, default `0.40`).
+  - *Licensing:* Bundled InsightFace `buffalo_s` weights are **non-commercial research use only** — swap or license weights before charging paying clients.
+  - *Bandwidth:* Set `NEXT_PUBLIC_FACE_MODEL_BASE` to an R2/CDN URL in production to offload the ~18 MB gzipped model assets from Vercel bandwidth.
+- **Google integrations:** Uses `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` (`/api/drive/callback`) for both read-only Google Drive folder sync (`drive.readonly`) and one-time Google Photos Picker imports (`photospicker.mediaitems.readonly`).
+- **Scheduled jobs:** Trigger `POST /api/integrations/google-drive/reconcile`, `POST /api/integrations/retention`, and `POST /api/integrations/upload-sweep` with `Authorization: Bearer <DRIVE_WEBHOOK_SECRET>`.
