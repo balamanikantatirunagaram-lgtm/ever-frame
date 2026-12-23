@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { generateOpaqueToken, hashIp, sha256Hex, verifyAccessCode } from "@/lib/security";
 import { getGuestEventBySlug, isEventAccessible } from "@/lib/guest-auth";
+import { RATE_LIMITS, hitRateLimit, rateLimitKey } from "@/lib/rate-limit";
 
 const accessSchema = z.object({
   access_code: z.string().trim().min(1).max(64),
@@ -53,6 +54,18 @@ export async function POST(
     .select("access_code_hash")
     .eq("id", event.id)
     .single();
+
+  const eventWide = await hitRateLimit(
+    service,
+    rateLimitKey("codefail", event.id, "all"),
+    RATE_LIMITS.accessCodeFailures,
+  );
+  if (!eventWide.allowed) {
+    return NextResponse.json(
+      { error: "Too many incorrect attempts for this event. Please try again in 15 minutes." },
+      { status: 429, headers: { "Retry-After": String(eventWide.retryAfterSeconds) } },
+    );
+  }
 
   const ok = verifyAccessCode(parsed.data.access_code, secretRow?.access_code_hash ?? null);
   if (!ok) {

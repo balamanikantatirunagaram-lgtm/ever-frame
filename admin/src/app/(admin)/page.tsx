@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdminPage, formatBytes } from "@/lib/auth";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { AlertTriangle, Download } from "lucide-react";
+import { getEventMetricsMap, getOwnerMetricsMap, getPlatformTotals } from "@/lib/metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -12,37 +13,81 @@ export default async function AdminOverviewPage() {
   const [
     { data: profiles },
     { data: events },
-    { data: photos },
-    { data: jobs },
-    { data: analytics },
     { data: recentAudit },
     { count: openReports },
+    totalsRpc,
   ] = await Promise.all([
     service.from("profiles").select("id, email, studio_name, display_name, role, status"),
     service.from("events").select("id, title, owner_id, status"),
-    service.from("photos").select("id, owner_id, event_id, file_size_bytes, status").neq("status", "removed"),
-    service.from("ingest_jobs").select("id, state"),
-    service.from("analytics_events").select("event_id, event_type, session_id").limit(50000),
     service.from("audit_logs").select("id, actor_email, action, target_type, created_at").order("created_at", { ascending: false }).limit(8),
     service.from("photo_removal_requests").select("id", { count: "exact", head: true }).eq("status", "open"),
+    getPlatformTotals(service),
   ]);
 
-  const storageBytes = (photos ?? []).reduce((s, p) => s + Number(p.file_size_bytes ?? 0), 0);
-  const analyticsList = analytics ?? [];
-  const failedJobs = (jobs ?? []).filter((j) => j.state === "failed" || j.state === "dead_letter").length;
-  const pendingUsers = (profiles ?? []).filter((p) => p.status === "pending").length;
+  let storageBytes = totalsRpc?.storage_used_bytes ?? 0;
+  let totalPhotos = totalsRpc?.total_photos ?? 0;
+  let failedJobs = totalsRpc?.failed_jobs ?? 0;
+  let queuedJobs = totalsRpc?.queued_jobs ?? 0;
+  let qrVisits = totalsRpc?.qr_visits ?? 0;
+  let uniqueGuests = totalsRpc?.unique_guests ?? 0;
+  let selfieSearches = totalsRpc?.selfie_searches ?? 0;
+  let downloads = totalsRpc?.downloads ?? 0;
 
   const ownerStorage: Record<string, number> = {};
   const ownerPhotos: Record<string, number> = {};
   const eventStorage: Record<string, number> = {};
   const eventPhotos: Record<string, number> = {};
-  for (const p of photos ?? []) {
-    const size = Number(p.file_size_bytes ?? 0);
-    ownerStorage[p.owner_id] = (ownerStorage[p.owner_id] ?? 0) + size;
-    ownerPhotos[p.owner_id] = (ownerPhotos[p.owner_id] ?? 0) + 1;
-    eventStorage[p.event_id] = (eventStorage[p.event_id] ?? 0) + size;
-    eventPhotos[p.event_id] = (eventPhotos[p.event_id] ?? 0) + 1;
+  const eventVisits: Record<string, number> = {};
+  const eventDownloads: Record<string, number> = {};
+
+  if (totalsRpc) {
+    const [ownerRpc, eventRpc] = await Promise.all([
+      getOwnerMetricsMap(service, (profiles ?? []).map((p) => p.id)),
+      getEventMetricsMap(service, (events ?? []).map((e) => e.id)),
+    ]);
+    for (const [id, m] of ownerRpc ?? []) {
+      ownerStorage[id] = m.storage_bytes;
+      ownerPhotos[id] = m.photo_count;
+    }
+    for (const [id, m] of eventRpc ?? []) {
+      eventStorage[id] = m.storage_bytes;
+      eventPhotos[id] = m.photo_count;
+      eventVisits[id] = m.visits;
+      eventDownloads[id] = m.downloads;
+    }
+  } else {
+    const [{ data: photos }, { data: jobs }, { data: analytics }] = await Promise.all([
+      service.from("photos").select("id, owner_id, event_id, file_size_bytes, status").neq("status", "removed"),
+      service.from("ingest_jobs").select("id, state"),
+      service.from("analytics_events").select("event_id, event_type, session_id").limit(50000),
+    ]);
+    storageBytes = (photos ?? []).reduce((s, p) => s + Number(p.file_size_bytes ?? 0), 0);
+    totalPhotos = (photos ?? []).length;
+    const analyticsList = analytics ?? [];
+    failedJobs = (jobs ?? []).filter((j) => j.state === "failed" || j.state === "dead_letter").length;
+    queuedJobs = (jobs ?? []).filter((j) => j.state === "queued" || j.state === "running").length;
+    qrVisits = analyticsList.filter((a) => a.event_type === "qr_visit").length;
+    uniqueGuests = new Set(analyticsList.map((a) => a.session_id)).size;
+    selfieSearches = analyticsList.filter((a) => a.event_type === "selfie_attempt").length;
+    downloads = analyticsList.filter((a) => a.event_type === "download_request").length;
+
+    for (const p of photos ?? []) {
+      const size = Number(p.file_size_bytes ?? 0);
+      ownerStorage[p.owner_id] = (ownerStorage[p.owner_id] ?? 0) + size;
+      ownerPhotos[p.owner_id] = (ownerPhotos[p.owner_id] ?? 0) + 1;
+      eventStorage[p.event_id] = (eventStorage[p.event_id] ?? 0) + size;
+      eventPhotos[p.event_id] = (eventPhotos[p.event_id] ?? 0) + 1;
+    }
+    for (const a of analyticsList) {
+      if (a.event_type === "qr_visit" || a.event_type === "page_view") {
+        eventVisits[a.event_id] = (eventVisits[a.event_id] ?? 0) + 1;
+      } else if (a.event_type === "download_request") {
+        eventDownloads[a.event_id] = (eventDownloads[a.event_id] ?? 0) + 1;
+      }
+    }
   }
+
+  const pendingUsers = totalsRpc?.pending_photographers ?? (profiles ?? []).filter((p) => p.status === "pending").length;
 
   const ownerEvents: Record<string, number> = {};
   const ownerEmailMap = new Map<string, string>();
@@ -53,16 +98,6 @@ export default async function AdminOverviewPage() {
   }
   for (const ev of events ?? []) {
     ownerEvents[ev.owner_id] = (ownerEvents[ev.owner_id] ?? 0) + 1;
-  }
-
-  const eventVisits: Record<string, number> = {};
-  const eventDownloads: Record<string, number> = {};
-  for (const a of analyticsList) {
-    if (a.event_type === "qr_visit" || a.event_type === "page_view") {
-      eventVisits[a.event_id] = (eventVisits[a.event_id] ?? 0) + 1;
-    } else if (a.event_type === "download_request") {
-      eventDownloads[a.event_id] = (eventDownloads[a.event_id] ?? 0) + 1;
-    }
   }
 
   const topUsers = (profiles ?? [])
@@ -103,22 +138,22 @@ export default async function AdminOverviewPage() {
     },
     {
       label: "Photos stored",
-      value: (photos ?? []).length,
+      value: totalPhotos,
       hint: formatBytes(storageBytes),
     },
     {
       label: "Est. unique guests",
-      value: new Set(analyticsList.map((a) => a.session_id)).size,
-      hint: `${analyticsList.filter((a) => a.event_type === "qr_visit").length} QR visits`,
+      value: uniqueGuests,
+      hint: `${qrVisits} QR visits`,
     },
     {
       label: "Selfie searches",
-      value: analyticsList.filter((a) => a.event_type === "selfie_attempt").length,
-      hint: `${analyticsList.filter((a) => a.event_type === "download_request").length} downloads`,
+      value: selfieSearches,
+      hint: `${downloads} downloads`,
     },
     {
       label: "Ingest queue",
-      value: (jobs ?? []).filter((j) => j.state === "queued" || j.state === "running").length,
+      value: queuedJobs,
       hint: `${failedJobs} failed`,
     },
   ];

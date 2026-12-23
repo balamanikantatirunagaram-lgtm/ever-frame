@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { createPresignedGetUrl } from "@/lib/r2";
 import { isR2Configured } from "@/lib/env";
+import { resolvePreviewKeys } from "@/lib/watermark-policy";
+import { formatGuestCursor, parseGuestCursor } from "@/lib/guest-limits";
 import {
   getGuestEventBySlug,
   getOrCreateAnalyticsSession,
@@ -41,10 +43,16 @@ export async function GET(
     .eq("event_id", event.id)
     .in("status", ["visible", "indexing", "searchable"])
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit + 1);
 
-  if (cursor) {
-    query = query.lt("created_at", cursor);
+  const parsedCursor = parseGuestCursor(cursor);
+  if (parsedCursor) {
+    query = parsedCursor.id
+      ? query.or(
+          `created_at.lt.${parsedCursor.createdAt},and(created_at.eq.${parsedCursor.createdAt},id.lt.${parsedCursor.id})`,
+        )
+      : query.lt("created_at", parsedCursor.createdAt);
   }
 
   const { data: rows, error } = await query;
@@ -56,19 +64,18 @@ export async function GET(
 
   const photos = await Promise.all(
     pageRows.map(async (p) => {
-      const thumbKey = event.watermark_previews && p.watermark_key
-        ? p.watermark_key
-        : p.thumb_640_key || p.thumb_320_key;
-      const previewKey = event.watermark_previews && p.watermark_key
-        ? p.watermark_key
-        : p.thumb_1280_key || p.thumb_640_key;
+      const keys = resolvePreviewKeys(p, {
+        watermark_previews: event.watermark_previews,
+        watermark_downloads: event.watermark_downloads,
+      });
 
       return {
         id: p.id,
         width: p.width,
         height: p.height,
-        thumb_url: r2Ready && thumbKey ? await createPresignedGetUrl(thumbKey, { expiresIn: 600 }) : null,
-        preview_url: r2Ready && previewKey ? await createPresignedGetUrl(previewKey, { expiresIn: 600 }) : null,
+        thumb_url: r2Ready && keys.thumbKey ? await createPresignedGetUrl(keys.thumbKey, { expiresIn: 600 }) : null,
+        preview_url: r2Ready && keys.previewKey ? await createPresignedGetUrl(keys.previewKey, { expiresIn: 600 }) : null,
+        watermark_pending: keys.watermarkPending,
         created_at: p.created_at,
       };
     }),
@@ -76,7 +83,10 @@ export async function GET(
 
   const response = NextResponse.json({
     photos,
-    next_cursor: hasMore ? pageRows[pageRows.length - 1]?.created_at ?? null : null,
+    next_cursor:
+      hasMore && pageRows.length > 0
+        ? formatGuestCursor(pageRows[pageRows.length - 1].created_at, pageRows[pageRows.length - 1].id)
+        : null,
   });
 
   if (!cursor) {

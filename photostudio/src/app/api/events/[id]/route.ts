@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import { requireStudioApi } from "@/lib/auth";
 import { createServiceSupabase } from "@/lib/supabase/server";
@@ -6,6 +6,7 @@ import { hashAccessCode } from "@/lib/security";
 import { deleteR2Objects } from "@/lib/r2";
 import { isR2Configured } from "@/lib/env";
 import { invalidateGuestEvent } from "@/lib/guest-cache";
+import { drainWatermarkJobs, enqueueWatermarkRerender } from "@/lib/watermark";
 
 const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().or(z.literal(""));
 
@@ -39,7 +40,7 @@ const patchEventSchema = z.object({
   studio_name: z.string().trim().max(120).optional(),
   status: z.enum(["draft", "published", "unpublished", "archived"]).optional(),
   access_mode: z.enum(["unlisted", "private_code"]).optional(),
-  access_code: z.string().trim().min(4).max(32).optional(),
+  access_code: z.string().trim().min(6).max(32).optional(),
   allow_browse: z.boolean().optional(),
   allow_face_search: z.boolean().optional(),
   allow_downloads: z.boolean().optional(),
@@ -173,6 +174,22 @@ export async function PATCH(
   // Guests read the event row through a 30s cache; drop it so status, access
   // code and feature-flag changes are visible immediately.
   invalidateGuestEvent(updated.slug);
+
+  const turnedOnWatermarks =
+    (!existing.watermark_previews && updated.watermark_previews) ||
+    (!existing.watermark_downloads && updated.watermark_downloads);
+  if (turnedOnWatermarks) {
+    after(async () => {
+      try {
+        const queued = await enqueueWatermarkRerender(service, id);
+        if (queued > 0) {
+          await drainWatermarkJobs(service, id);
+        }
+      } catch {
+        // Leave queued for manual / scheduled drain
+      }
+    });
+  }
 
   const { access_code_hash, ...safeEvent } = updated;
   return NextResponse.json({ event: { ...safeEvent, has_access_code: Boolean(access_code_hash) } });

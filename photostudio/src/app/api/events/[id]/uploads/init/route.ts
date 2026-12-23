@@ -99,7 +99,12 @@ export async function POST(
     return NextResponse.json({ error: insertErr.message }, { status: 500 });
   }
 
-  const uploadUrl = await createPresignedPutUrl(originalKey, input.content_type, 600);
+  const uploadUrl = await createPresignedPutUrl(
+    originalKey,
+    input.content_type,
+    600,
+    input.file_size_bytes,
+  );
 
   return NextResponse.json({
     duplicate: false,

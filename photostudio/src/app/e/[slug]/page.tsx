@@ -44,8 +44,10 @@ export default async function GuestEventPage({
   const pageConfig = normalizePageConfig(event.page_config);
   const r2Ready = isR2Configured();
 
+  // Only sign the event cover image once the guest session is unlocked so private
+  // PIN-locked events never leak their cover photo before authentication.
   const coverUrl =
-    r2Ready && event.cover_key
+    r2Ready && unlocked && event.cover_key
       ? await createPresignedGetUrl(event.cover_key, { expiresIn: 600 }).catch(() => null)
       : null;
 

@@ -36,7 +36,7 @@ export default function NewEventPage() {
   function canAdvance() {
     if (step === 0) return form.title.trim().length >= 2 && Boolean(form.event_date);
     if (step === 1 && form.access_mode === "private_code") {
-      return form.access_code.trim().length >= 4;
+      return form.access_code.trim().length >= 6;
     }
     return true;
   }
@@ -217,7 +217,7 @@ export default function NewEventPage() {
 
             {form.access_mode === "private_code" && (
               <div className="pt-2">
-                <label className="mb-1.5 block text-sm font-medium text-[#1a1d1b]">Access code (4–32 chars)</label>
+                <label className="mb-1.5 block text-sm font-medium text-[#1a1d1b]">Access code (6–32 chars)</label>
                 <input
                   type="text"
                   value={form.access_code}

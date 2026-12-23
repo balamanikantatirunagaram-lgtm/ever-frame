@@ -12,7 +12,7 @@ const createEventSchema = z.object({
   timezone: z.string().trim().min(1).max(60).optional().default("UTC"),
   studio_name: z.string().trim().max(120).optional(),
   access_mode: z.enum(["unlisted", "private_code"]).default("private_code"),
-  access_code: z.string().trim().min(4).max(32).optional(),
+  access_code: z.string().trim().min(6).max(32).optional(),
   allow_browse: z.boolean().default(false),
   allow_face_search: z.boolean().default(false),
   allow_downloads: z.boolean().default(true),

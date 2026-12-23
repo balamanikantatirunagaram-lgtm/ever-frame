@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi, writeAuditLog } from "@/lib/auth";
 import { createServiceSupabase } from "@/lib/supabase/server";
+import { getServerEnv } from "@/lib/env";
 
 const patchUserSchema = z.object({
   status: z.enum(["active", "pending", "suspended"]).optional(),
@@ -33,7 +34,9 @@ export async function PATCH(
   }
 
   if (parsed.data.send_password_reset) {
-    const { error: resetErr } = await service.auth.resetPasswordForEmail(target.email);
+    const { error: resetErr } = await service.auth.resetPasswordForEmail(target.email, {
+      redirectTo: `${getServerEnv().publicEventBaseUrl}/auth/callback?next=/reset-password`,
+    });
     await writeAuditLog({
       admin: auth.admin,
       action: "user.password_reset_initiated",

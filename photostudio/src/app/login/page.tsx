@@ -35,7 +35,7 @@ function LoginForm() {
     try {
       if (mode === "reset") {
         const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/auth/callback?next=/settings`,
+          redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
         });
         if (resetErr) throw resetErr;
         setMessage("Check your email for a password reset link.");

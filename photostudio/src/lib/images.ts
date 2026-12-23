@@ -1,4 +1,8 @@
 import sharp from "sharp";
+import { orientDimensions } from "@/lib/upload-policy";
+
+// Cap decoded pixel count (~100 MP) to guard against decompression bombs.
+const SHARP_PIXEL_LIMIT = 100_000_000;
 
 export interface ProcessedVariants {
   width: number;
@@ -39,19 +43,32 @@ export async function processImageVariants(
   input: Buffer,
   options?: { watermarkText?: string },
 ): Promise<ProcessedVariants> {
-  const base = sharp(input, { failOn: "error" }).rotate();
-  const meta = await base.metadata();
+  const meta = await sharp(input, { failOn: "error", limitInputPixels: SHARP_PIXEL_LIMIT }).metadata();
 
-  const width = meta.width ?? 0;
-  const height = meta.height ?? 0;
+  // metadata() reports stored dimensions before rotate() bakes EXIF orientation in.
+  const oriented = orientDimensions(meta.width ?? 0, meta.height ?? 0, meta.orientation);
+  const width = oriented.width;
+  const height = oriented.height;
   if (width < 1 || height < 1 || width > 20000 || height > 20000) {
     throw new Error("Invalid image dimensions");
   }
 
   const [thumb320, thumb640, thumb1280] = await Promise.all([
-    sharp(input).rotate().resize({ width: 320, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer(),
-    sharp(input).rotate().resize({ width: 640, withoutEnlargement: true }).webp({ quality: 80 }).toBuffer(),
-    sharp(input).rotate().resize({ width: 1280, withoutEnlargement: true }).webp({ quality: 84 }).toBuffer(),
+    sharp(input, { failOn: "error", limitInputPixels: SHARP_PIXEL_LIMIT })
+      .rotate()
+      .resize({ width: 320, withoutEnlargement: true })
+      .webp({ quality: 76 })
+      .toBuffer(),
+    sharp(input, { failOn: "error", limitInputPixels: SHARP_PIXEL_LIMIT })
+      .rotate()
+      .resize({ width: 640, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer(),
+    sharp(input, { failOn: "error", limitInputPixels: SHARP_PIXEL_LIMIT })
+      .rotate()
+      .resize({ width: 1280, withoutEnlargement: true })
+      .webp({ quality: 84 })
+      .toBuffer(),
   ]);
 
   let watermark1280: Buffer | undefined;
@@ -74,4 +91,28 @@ export async function processImageVariants(
     thumb1280,
     watermark1280,
   };
+}
+
+/**
+ * Re-encodes originals without EXIF/GPS/camera serial metadata while baking orientation in.
+ */
+export async function stripImageMetadata(
+  input: Buffer,
+  mime: "image/jpeg" | "image/png" | "image/webp",
+): Promise<Buffer> {
+  const pipeline = sharp(input, { failOn: "error", limitInputPixels: SHARP_PIXEL_LIMIT }).rotate();
+  if (mime === "image/jpeg") return pipeline.jpeg({ quality: 92 }).toBuffer();
+  if (mime === "image/png") return pipeline.png({ compressionLevel: 6 }).toBuffer();
+  return pipeline.webp({ quality: 90 }).toBuffer();
+}
+
+export async function renderWatermarkDerivative(input: Buffer, label: string): Promise<Buffer> {
+  const base = await sharp(input, { failOn: "error", limitInputPixels: SHARP_PIXEL_LIMIT })
+    .rotate()
+    .resize({ width: 1280, withoutEnlargement: true })
+    .webp({ quality: 84 })
+    .toBuffer();
+  const meta = await sharp(base).metadata();
+  const overlay = buildWatermarkSvg(meta.width ?? 640, meta.height ?? 480, label);
+  return sharp(base).composite([{ input: overlay, gravity: "center" }]).webp({ quality: 82 }).toBuffer();
 }

@@ -3,6 +3,7 @@ import { getServerEnv, isR2Configured } from "@/lib/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
 
 import { createPresignedGetUrl } from "@/lib/r2";
+import { resolvePreviewKeys } from "@/lib/watermark-policy";
 import {
   getEventIndexCounts,
   getGuestEventBySlug,
@@ -178,20 +179,16 @@ export async function POST(
     const r2Ready = isR2Configured();
     matches = await Promise.all(
       (photos ?? []).map(async (p) => {
-        const thumbKey =
-          event.watermark_previews && p.watermark_key
-            ? p.watermark_key
-            : p.thumb_640_key || p.thumb_320_key;
-        const previewKey =
-          event.watermark_previews && p.watermark_key
-            ? p.watermark_key
-            : p.thumb_1280_key || p.thumb_640_key;
+        const keys = resolvePreviewKeys(p, {
+          watermark_previews: event.watermark_previews,
+          watermark_downloads: event.watermark_downloads,
+        });
         return {
           id: p.id,
           width: p.width,
           height: p.height,
-          thumb_url: r2Ready && thumbKey ? await createPresignedGetUrl(thumbKey, { expiresIn: 600 }) : null,
-          preview_url: r2Ready && previewKey ? await createPresignedGetUrl(previewKey, { expiresIn: 600 }) : null,
+          thumb_url: r2Ready && keys.thumbKey ? await createPresignedGetUrl(keys.thumbKey, { expiresIn: 600 }) : null,
+          preview_url: r2Ready && keys.previewKey ? await createPresignedGetUrl(keys.previewKey, { expiresIn: 600 }) : null,
           similarity: Math.round((simMap.get(p.id) ?? 0) * 100),
         };
       }),

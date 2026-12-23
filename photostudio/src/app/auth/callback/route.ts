@@ -8,7 +8,8 @@ export async function GET(request: NextRequest) {
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type");
   const next = searchParams.get("next") ?? "/events";
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/events";
+  const requestedNext = next.startsWith("/") && !next.startsWith("//") ? next : "/events";
+  const safeNext = type === "recovery" ? "/reset-password" : requestedNext;
 
   const env = getServerEnv();
   const redirectUrl = new URL(safeNext, origin);
@@ -36,6 +37,11 @@ export async function GET(request: NextRequest) {
     if (error) {
       // Often happens if email link was opened in another browser/app without the PKCE cookie
       // or already clicked once. The email itself is already confirmed by Supabase.
+      if (safeNext === "/reset-password") {
+        const errUrl = new URL("/reset-password", origin);
+        errUrl.searchParams.set("error", "expired");
+        return NextResponse.redirect(errUrl, { status: 303 });
+      }
       const loginUrl = new URL("/login", origin);
       loginUrl.searchParams.set("verified", "1");
       loginUrl.searchParams.set("next", safeNext);
@@ -47,6 +53,11 @@ export async function GET(request: NextRequest) {
       type: type as "signup" | "email" | "recovery" | "invite" | "magiclink" | "email_change",
     });
     if (error) {
+      if (safeNext === "/reset-password") {
+        const errUrl = new URL("/reset-password", origin);
+        errUrl.searchParams.set("error", "expired");
+        return NextResponse.redirect(errUrl, { status: 303 });
+      }
       const loginUrl = new URL("/login", origin);
       loginUrl.searchParams.set("verified", "1");
       loginUrl.searchParams.set("next", safeNext);

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { getGuestEventBySlug, hasGuestSession, isEventAccessible } from "@/lib/guest-auth";
+import { RATE_LIMITS, hitRateLimit, rateLimitKey } from "@/lib/rate-limit";
+import { hashIp } from "@/lib/security";
 
 const reportSchema = z.object({
   photo_id: z.string().uuid(),
@@ -25,6 +27,30 @@ export async function POST(
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
   const service = createServiceSupabase();
+
+  const ipHash = hashIp(request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local");
+  const limit = await hitRateLimit(
+    service,
+    rateLimitKey("report", event.id, ipHash),
+    RATE_LIMITS.report,
+  );
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many reports from this connection. Try again later." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
+  }
+
+  // Ensure the reported photo actually belongs to this event.
+  const { data: photo } = await service
+    .from("photos")
+    .select("id")
+    .eq("id", parsed.data.photo_id)
+    .eq("event_id", event.id)
+    .maybeSingle();
+
+  if (!photo) return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+
   const { error } = await service.from("photo_removal_requests").insert({
     event_id: event.id,
     photo_id: parsed.data.photo_id,

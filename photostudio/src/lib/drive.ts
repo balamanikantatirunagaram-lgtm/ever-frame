@@ -9,6 +9,7 @@ import {
 } from "@/lib/security";
 import { deleteR2Objects, putR2Object } from "@/lib/r2";
 import { processImageVariants } from "@/lib/images";
+import { backoffMs, classifyDriveError } from "@/lib/drive-errors";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -26,6 +27,22 @@ export interface DriveFileMeta {
   modifiedTime?: string;
   trashed?: boolean;
   parents?: string[];
+}
+
+export class DriveRateLimitError extends Error {
+  retryAfterMs: number | null;
+  constructor(message: string, retryAfterMs: number | null = null) {
+    super(message);
+    this.name = "DriveRateLimitError";
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export class SyncAlreadyRunningError extends Error {
+  constructor() {
+    super("A Drive sync for this event is already running.");
+    this.name = "SyncAlreadyRunningError";
+  }
 }
 
 export class DriveAuthError extends Error {
@@ -114,16 +131,22 @@ async function driveGetJson<T>(url: string, accessToken: string): Promise<T> {
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (res.status === 401 || res.status === 403) {
-    const errText = await res.text().catch(() => "");
-    throw new DriveAuthError(
-      res.status === 401
-        ? "Google Drive authorization expired. Please reconnect."
-        : `Google Drive access denied: ${errText.slice(0, 160)}`,
-    );
-  }
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
+    const classified = classifyDriveError(res.status, errText, res.headers.get("retry-after"));
+    if (classified.kind === "auth") {
+      throw new DriveAuthError(
+        res.status === 401
+          ? "Google Drive authorization expired. Please reconnect."
+          : `Google Drive access denied: ${errText.slice(0, 160)}`,
+      );
+    }
+    if (classified.kind === "rate_limit") {
+      throw new DriveRateLimitError(
+        `Google Drive rate limit reached${classified.reason ? ` (${classified.reason})` : ""}. This retries on its own; no need to reconnect.`,
+        classified.retryAfterMs,
+      );
+    }
     throw new Error(`Drive API ${res.status}: ${errText.slice(0, 200)}`);
   }
   return res.json() as Promise<T>;
@@ -334,6 +357,50 @@ export async function stopWatchChannel(
   }).catch(() => undefined);
 }
 
+export async function ensureDriveWatch(
+  eventId: string,
+): Promise<{ renewed: boolean; expiresAt?: string; reason?: string }> {
+  const service = createServiceSupabase();
+  const { data: conn } = await service
+    .from("drive_connections")
+    .select("*")
+    .eq("event_id", eventId)
+    .maybeSingle();
+
+  if (!conn || !conn.encrypted_refresh_token) return { renewed: false, reason: "not_connected" };
+  if (conn.status === "paused" || conn.status === "disconnected") {
+    return { renewed: false, reason: "inactive" };
+  }
+  if (!conn.change_page_token) return { renewed: false, reason: "no_page_token" };
+
+  const expiresAt = conn.watch_expires_at ? new Date(conn.watch_expires_at).getTime() : 0;
+  const dayMs = 24 * 60 * 60 * 1000;
+  if (expiresAt - Date.now() > dayMs) {
+    return { renewed: false, expiresAt: conn.watch_expires_at ?? undefined };
+  }
+
+  const accessToken = await refreshDriveAccessToken(decryptSecret(conn.encrypted_refresh_token));
+  const watch = await registerWatchChannel(accessToken, conn.change_page_token).catch(() => null);
+  if (!watch) return { renewed: false, reason: "register_failed" };
+
+  if (conn.watch_channel_id && conn.watch_resource_id) {
+    await stopWatchChannel(accessToken, conn.watch_channel_id, conn.watch_resource_id).catch(
+      () => undefined,
+    );
+  }
+
+  await service
+    .from("drive_connections")
+    .update({
+      watch_channel_id: watch.channelId,
+      watch_resource_id: watch.resourceId,
+      watch_expires_at: watch.expiresAt,
+    })
+    .eq("event_id", eventId);
+
+  return { renewed: true, expiresAt: watch.expiresAt };
+}
+
 export interface SyncSummary {
   imported: number;
   skipped: number;
@@ -367,7 +434,17 @@ export async function syncEventDrive(
     throw new Error("Cloudflare R2 storage is not configured.");
   }
 
-  await service.from("drive_connections").update({ status: "syncing" }).eq("event_id", eventId);
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { data: claimed } = await service
+    .from("drive_connections")
+    .update({ status: "syncing", syncing_at: new Date().toISOString() })
+    .eq("event_id", eventId)
+    .or(`status.neq.syncing,syncing_at.is.null,syncing_at.lt.${staleBefore}`)
+    .select("id");
+
+  if (!claimed || claimed.length === 0) {
+    throw new SyncAlreadyRunningError();
+  }
 
   const summary: SyncSummary = { imported: 0, skipped: 0, removed: 0, failed: 0, status: "connected" };
 
@@ -638,6 +715,11 @@ export async function syncEventDrive(
     if (shouldRenew) {
       const watch = await registerWatchChannel(accessToken, nextPageToken).catch(() => null);
       if (watch) {
+        if (conn.watch_channel_id && conn.watch_resource_id) {
+          await stopWatchChannel(accessToken, conn.watch_channel_id, conn.watch_resource_id).catch(
+            () => undefined,
+          );
+        }
         watchUpdates = {
           watch_channel_id: watch.channelId,
           watch_resource_id: watch.resourceId,
@@ -667,26 +749,29 @@ export async function syncEventDrive(
         last_synced_at: new Date().toISOString(),
         next_reconcile_at: new Date(Date.now() + 2 * 60 * 1000).toISOString(),
         last_error: remainingHint,
+        syncing_at: null,
         ...watchUpdates,
       })
       .eq("event_id", eventId);
 
-    // Newly synced Drive photos already have face_index jobs queued; the studio
-    // tab picks them up through GET /api/events/[id]/face-index and posts the
-    // embeddings it computes. No worker to nudge.
-
     return summary;
   } catch (err) {
     const isAuth = err instanceof DriveAuthError;
+    const isRateLimit = err instanceof DriveRateLimitError;
     const message = err instanceof Error ? err.message : "Drive synchronization failed";
+    const retryDelayMs = isRateLimit ? (err.retryAfterMs ?? backoffMs(3)) : null;
     await service
       .from("drive_connections")
       .update({
-        status: isAuth ? "expired" : "error",
+        status: isAuth ? "expired" : isRateLimit ? "connected" : "error",
         last_error: message.slice(0, 240),
+        syncing_at: null,
+        ...(retryDelayMs
+          ? { next_reconcile_at: new Date(Date.now() + retryDelayMs).toISOString() }
+          : {}),
       })
       .eq("event_id", eventId);
-    summary.status = isAuth ? "expired" : "error";
+    summary.status = isAuth ? "expired" : isRateLimit ? "rate_limited" : "error";
     throw err;
   }
 }

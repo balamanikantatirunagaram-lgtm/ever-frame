@@ -24,16 +24,22 @@ export function verifyAccessCode(code: string, storedHash: string | null): boole
   return crypto.timingSafeEqual(derived, expected);
 }
 
-export function hashIp(ip: string): string {
-  const secret = getServerEnv().tokenEncryptionKey || "everframe-ip-salt";
-  return crypto.createHmac("sha256", secret).update(ip).digest("hex").slice(0, 32);
-}
-
-export function encryptSecret(plaintext: string): string {
+// Every HMAC and AES use needs the real key; a missing key fails closed.
+export function requireTokenEncryptionKey(): Buffer {
   const raw = getServerEnv().tokenEncryptionKey;
   if (!raw) throw new Error("TOKEN_ENCRYPTION_KEY is not configured");
   const key = Buffer.from(raw, "base64").subarray(0, 32);
   if (key.length !== 32) throw new Error("TOKEN_ENCRYPTION_KEY must decode to 32 bytes");
+  return key;
+}
+
+export function hashIp(ip: string): string {
+  const secret = requireTokenEncryptionKey();
+  return crypto.createHmac("sha256", secret).update(ip).digest("hex").slice(0, 32);
+}
+
+export function encryptSecret(plaintext: string): string {
+  const key = requireTokenEncryptionKey();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
@@ -42,10 +48,7 @@ export function encryptSecret(plaintext: string): string {
 }
 
 export function decryptSecret(ciphertext: string): string {
-  const raw = getServerEnv().tokenEncryptionKey;
-  if (!raw) throw new Error("TOKEN_ENCRYPTION_KEY is not configured");
-  const key = Buffer.from(raw, "base64").subarray(0, 32);
-  if (key.length !== 32) throw new Error("TOKEN_ENCRYPTION_KEY must decode to 32 bytes");
+  const key = requireTokenEncryptionKey();
   const parts = ciphertext.split(".");
   if (parts.length !== 3) throw new Error("Malformed encrypted secret");
   const [ivB64, tagB64, dataB64] = parts;
@@ -69,7 +72,7 @@ export interface OAuthStatePayload {
 }
 
 export function signOAuthState(payload: OAuthStatePayload): string {
-  const secret = getServerEnv().tokenEncryptionKey || "everframe-state-fallback";
+  const secret = requireTokenEncryptionKey();
   const body = Buffer.from(
     JSON.stringify({ ...payload, exp: Date.now() + 15 * 60 * 1000, nonce: generateOpaqueToken(6) }),
   ).toString("base64url");
@@ -81,7 +84,7 @@ export function verifyOAuthState(token: string): OAuthStatePayload | null {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
-  const secret = getServerEnv().tokenEncryptionKey || "everframe-state-fallback";
+  const secret = requireTokenEncryptionKey();
   const expected = crypto.createHmac("sha256", secret).update(body).digest("base64url");
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);

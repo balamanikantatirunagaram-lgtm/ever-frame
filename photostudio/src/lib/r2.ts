@@ -30,12 +30,14 @@ export async function createPresignedPutUrl(
   key: string,
   contentType: string,
   expiresIn = 600,
+  contentLength?: number,
 ): Promise<string> {
   const env = getServerEnv();
   const cmd = new PutObjectCommand({
     Bucket: env.r2Bucket,
     Key: key,
     ContentType: contentType,
+    ...(contentLength && contentLength > 0 ? { ContentLength: contentLength } : {}),
   });
   return getSignedUrl(getR2Client(), cmd, { expiresIn });
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { createPresignedGetUrl } from "@/lib/r2";
 import { isR2Configured } from "@/lib/env";
+import { resolveDownloadTarget } from "@/lib/watermark-policy";
 import {
   getGuestEventBySlug,
   getOrCreateAnalyticsSession,
@@ -42,13 +43,29 @@ export async function POST(
 
   if (!photo) return NextResponse.json({ error: "Photo not found" }, { status: 404 });
 
-  const targetKey = event.watermark_downloads && photo.watermark_key
-    ? photo.watermark_key
-    : photo.original_key || photo.thumb_1280_key;
+  const target = resolveDownloadTarget(photo, {
+    watermark_previews: event.watermark_previews,
+    watermark_downloads: event.watermark_downloads,
+  });
 
-  const downloadUrl = await createPresignedGetUrl(targetKey, {
+  if (target.blocked || !target.key) {
+    return NextResponse.json(
+      {
+        error: target.pending
+          ? "This photo's watermark is still being prepared. Try again in a minute."
+          : "This photo has no downloadable file yet.",
+        watermark_pending: target.pending,
+      },
+      {
+        status: target.pending ? 409 : 404,
+        headers: target.pending ? { "Retry-After": "30" } : undefined,
+      },
+    );
+  }
+
+  const downloadUrl = await createPresignedGetUrl(target.key, {
     expiresIn: 180,
-    downloadFilename: photo.original_filename,
+    downloadFilename: target.filename ?? photo.original_filename,
   });
 
   const response = NextResponse.json({ download_url: downloadUrl });

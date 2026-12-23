@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStudioApi } from "@/lib/auth";
 import { createServiceSupabase } from "@/lib/supabase/server";
-import { deleteR2Objects } from "@/lib/r2";
-import { isR2Configured } from "@/lib/env";
+import { removePhotoCompletely } from "@/lib/photo-removal";
 
 const patchPhotoSchema = z.object({
   is_cover: z.boolean().optional(),
@@ -70,18 +69,6 @@ export async function DELETE(
     return NextResponse.json({ error: "Photo not found" }, { status: 404 });
   }
 
-  if (isR2Configured()) {
-    await deleteR2Objects([
-      photo.original_key,
-      photo.thumb_320_key,
-      photo.thumb_640_key,
-      photo.thumb_1280_key,
-      photo.watermark_key,
-    ]).catch(() => undefined);
-  }
-
-  // Hard delete cascades face_embeddings
-  await service.from("photos").delete().eq("id", photoId).eq("owner_id", auth.profile.id);
-
-  return NextResponse.json({ deleted: true });
+  const result = await removePhotoCompletely(service, photoId);
+  return NextResponse.json({ deleted: result.removed });
 }
