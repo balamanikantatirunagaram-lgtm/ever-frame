@@ -105,11 +105,20 @@ export default function TermsPage() {
           <section className="space-y-2.5">
             <h2 className="text-lg font-semibold text-[#0e4332]">8. Contact</h2>
             <p>
-              Questions about these Terms can be sent to{" "}
-              <a href={`mailto:${BRAND.contactEmail}`} className="font-medium text-[#0e4332] underline">
-                {BRAND.contactEmail}
-              </a>
-              .
+              {BRAND.contactEmail ? (
+                <>
+                  Questions about these Terms can be sent to{" "}
+                  <a
+                    href={`mailto:${BRAND.contactEmail}`}
+                    className="font-medium text-[#0e4332] underline"
+                  >
+                    {BRAND.contactEmail}
+                  </a>
+                  .
+                </>
+              ) : (
+                "Questions about these Terms can be raised through your Everframe Studio support contact."
+              )}
             </p>
           </section>
         </div>

@@ -101,11 +101,13 @@ export function PublicFooter() {
                   Sign in
                 </Link>
               </li>
-              <li>
-                <a href={`mailto:${BRAND.contactEmail}`} className="hover:text-[#0e4332]">
-                  {BRAND.contactEmail}
-                </a>
-              </li>
+              {BRAND.contactEmail && (
+                <li>
+                  <a href={`mailto:${BRAND.contactEmail}`} className="hover:text-[#0e4332]">
+                    {BRAND.contactEmail}
+                  </a>
+                </li>
+              )}
             </ul>
           </div>
 

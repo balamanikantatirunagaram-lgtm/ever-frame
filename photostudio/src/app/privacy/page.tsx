@@ -149,10 +149,19 @@ export default function PrivacyPolicyPage() {
               instant QR revocation. Events expire automatically after their configured retention
               period. Photographers can delete individual photos or entire events (which purges
               associated R2 media and database records). Guests may request photo removal directly
-              from any event lightbox or by emailing{" "}
-              <a href={`mailto:${BRAND.privacyEmail}`} className="font-medium text-[#0e4332] underline">
-                {BRAND.privacyEmail}
-              </a>
+              from any event lightbox
+              {BRAND.privacyEmail ? (
+                <>
+                  {" "}
+                  or by emailing{" "}
+                  <a
+                    href={`mailto:${BRAND.privacyEmail}`}
+                    className="font-medium text-[#0e4332] underline"
+                  >
+                    {BRAND.privacyEmail}
+                  </a>
+                </>
+              ) : null}
               .
             </p>
           </section>
@@ -170,11 +179,22 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-lg font-semibold text-[#0e4332]">8. Your rights &amp; contact</h2>
             <p>
               Depending on your jurisdiction, you may have the right to access, correct, export, or
-              delete personal data associated with your account or photos. Contact us at{" "}
-              <a href={`mailto:${BRAND.privacyEmail}`} className="font-medium text-[#0e4332] underline">
-                {BRAND.privacyEmail}
-              </a>{" "}
-              with any privacy request. We will update this policy whenever our practices change.
+              delete personal data associated with your account or photos.{" "}
+              {BRAND.privacyEmail ? (
+                <>
+                  Contact us at{" "}
+                  <a
+                    href={`mailto:${BRAND.privacyEmail}`}
+                    className="font-medium text-[#0e4332] underline"
+                  >
+                    {BRAND.privacyEmail}
+                  </a>{" "}
+                  with any privacy request.
+                </>
+              ) : (
+                "Guests can submit removal requests directly from any event photo lightbox, and studio owners can delete events or photos anytime from their workspace."
+              )}{" "}
+              We will update this policy whenever our practices change.
             </p>
           </section>
         </div>

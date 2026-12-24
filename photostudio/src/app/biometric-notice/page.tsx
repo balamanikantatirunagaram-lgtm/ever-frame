@@ -78,11 +78,21 @@ export default function BiometricNoticePage() {
           </section>
 
           <p className="text-xs text-[#5d6058]">
-            For questions or deletion requests, email{" "}
-            <a href={`mailto:${BRAND.privacyEmail}`} className="font-medium text-[#0e4332] underline">
-              {BRAND.privacyEmail}
-            </a>
-            . See also our{" "}
+            {BRAND.privacyEmail ? (
+              <>
+                For questions or deletion requests, email{" "}
+                <a
+                  href={`mailto:${BRAND.privacyEmail}`}
+                  className="font-medium text-[#0e4332] underline"
+                >
+                  {BRAND.privacyEmail}
+                </a>
+                .{" "}
+              </>
+            ) : (
+              "For deletion requests, tap Request removal on any photo in the gallery lightbox. "
+            )}
+            See also our{" "}
             <Link href="/privacy" className="font-medium text-[#0e4332] underline">
               Privacy Policy
             </Link>
